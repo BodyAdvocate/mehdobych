@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мехдобыч: стенд мехдобычи</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script src="palette.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"><svg viewBox="4 7 40 40" width="26" height="26"><path class="lg-hat" d="M11 23 A13 13 0 0 1 37 23 Z"/><path class="lg-brim" d="M6.5 24.5 L41.5 24.5"/><circle class="lg-ink" cx="17.5" cy="31.5" r="2.2"/><circle class="lg-ink" cx="30.5" cy="31.5" r="2.2"/><path class="lg-ink" d="M24 37 C21 33.5 15 33.5 10 39 C16 43.5 21 42.5 24 39.5 C27 42.5 32 43.5 38 39 C33 33.5 27 33.5 24 37 Z"/></svg></span>
+    <div>
+      <h1>Мехдобыч</h1>
+      <p id="subtitle">стенд мехдобычи: флюид, приток, лифт, насос</p>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="pvt"><b>1</b> Флюид</button>
+    <button data-tab="well"><b>2</b> Конструкция</button>
+    <button data-tab="temp"><b>3</b> Температура</button>
+    <i class="tab-sep" aria-hidden="true"></i>
+    <button data-tab="natural" class="on"><b>4</b> Скважина: IPR и VLP</button>
+    <button data-tab="choke"><b>5</b> Штуцер</button>
+    <i class="tab-sep" aria-hidden="true"></i>
+    <button data-tab="esp"><b>6</b> Насос (ЭЦН)</button>
+    <button data-tab="sep"><b>7</b> Сепарация</button>
+    <button data-tab="bench"><b>8</b> Анализ ЭЦН</button>
+    <button data-tab="motor"><b>9</b> ПЭД и кабель</button>
+    <button data-tab="ann"><b>10</b> Затруб</button>
+    <i class="tab-sep" aria-hidden="true"></i>
+    <button data-tab="prof" title="Профили по глубине и чувствительность дебита к параметрам"><b>11</b> Разбор режима</button>
+  </nav>
+  <div class="status" id="status"><span class="dot"></span><span id="status-text">готов</span></div>
+</header>
+
+<div class="layout">
+  <aside class="side" id="side">
+    <div class="preset">
+      <div class="preset-head"><label for="preset">Скважина</label><button type="button" class="notes-hide" id="side-hide" title="Свернуть панель параметров: графикам будет больше места">Скрыть</button></div>
+      <div class="preset-row">
+        <select id="preset"></select>
+        <button id="reset" class="ghost" title="Вернуть параметры выбранной скважины">Сброс</button>
+      </div>
+      <p id="preset-note" class="note"></p>
+    </div>
+    <div id="controls"></div>
+    <p class="foot" id="foot"></p>
+    <button type="button" class="side-rail" id="side-rail" title="Показать параметры скважины"><span class="nr-arrow" aria-hidden="true">›</span><span>Параметры</span><span class="sr-name" id="side-rail-name"></span></button>
+  </aside>
+
+  <main class="main">
+    <!-- 1. флюид -->
+    <section class="tab-page fit hidden" id="page-pvt">
+      <div class="kpis" id="kpi-pvt"></div>
+      <div class="strip" id="pvt-bar">
+        <div class="seg" id="pvt-view"><button type="button" data-v="curves" class="on">Кривые</button><button type="button" data-v="path">По пути потока</button></div>
+        <span class="strip-title pv-curves">Состав</span>
+        <div class="seg pv-curves" id="pvt-comp"><button type="button" data-v="0" class="on">Пластовый</button><button type="button" data-v="1" title="Флюид, который идёт в насос и по НКТ после сепарации газа на приёме ЭЦН">После сепарации</button></div>
+        <span class="strip-title pv-curves">Температура кривых</span>
+        <span class="seg pv-path hidden" id="pvt-mode"><button type="button" data-mode="natural">Фонтан</button><button type="button" data-mode="esp">С ЭЦН</button></span>
+        <span class="strip-text pv-path hidden" id="pvt-path-note"></span>
+        <div class="seg pv-curves" id="pvt-tmode"><button data-v="two" class="on">Пласт и устье</button><button data-v="range">Диапазон</button></div>
+        <label class="inline t-range hidden">от <input type="number" id="pvt-tfrom" min="0" max="200" step="1"></label>
+        <label class="inline t-range hidden">до <input type="number" id="pvt-tto" min="0" max="200" step="1"> °C</label>
+        <label class="inline t-range hidden">кривых <select id="pvt-tn"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option></select></label>
+        <div class="t-legend pv-curves" id="pvt-tlegend"></div>
+      </div>
+      <div class="work">
+        <div class="charts c-pvt" id="pvt-charts">
+          <div class="card">
+            <div class="card-head">
+              <h2>Газосодержание нефти</h2>
+              <div class="card-tools">
+                <button class="ghost" data-pin="pvt">Запомнить как базу</button>
+                <button class="ghost hidden" data-unpin="pvt" title="Убрать базу" aria-label="Убрать базу">✕</button>
+              </div>
+            </div>
+            <div class="ch" id="ch-pvt-rs"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Объёмный коэффициент нефти</h2></div>
+            <div class="ch" id="ch-pvt-bo"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Вязкость</h2></div>
+            <div class="ch" id="ch-pvt-mu"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Плотность</h2></div>
+            <div class="ch" id="ch-pvt-rho"></div>
+          </div>
+          <div class="card" data-zname="Газ: z и вязкость">
+            <div class="card-head"><h2>Газ: сверхсжимаемость и вязкость</h2></div>
+            <div class="ch" id="ch-pvt-z"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2 id="pvt-gas-title">Свободный газ в потоке</h2></div>
+            <div class="ch" id="ch-pvt-gas"></div>
+          </div>
+        </div>
+        <div class="charts c-path hidden" id="pvt-path"></div>
+        <div class="info">
+          <div class="card"><div class="card-head"><h2>Что происходит</h2></div><div class="msgs" id="msg-pvt"></div></div>
+          <div class="card"><div class="card-head"><h2>Что попробовать</h2></div>
+          <ol class="tips">
+            <li>Чем газовый фактор отличается от газосодержания? Задайте газовый фактор вдвое больше газосодержания и посмотрите на график свободного газа.</li>
+            <li>Увеличьте газосодержание со 100 до 200 м³/м³. Что стало с давлением насыщения, объёмным коэффициентом и вязкостью?</li>
+            <li>Почему выше давления насыщения объёмный коэффициент падает, а вязкость растёт?</li>
+            <li>Сплошная линия построена при пластовой температуре, пунктир при устьевой. Какое свойство чувствительнее всего к температуре?</li>
+            <li>Включите «Диапазон» температур от 20 до 100 °C, пять кривых. Куда сдвигается давление насыщения с ростом температуры и почему?</li>
+            <li>Нажмите «Запомнить как базу» и смените набор корреляций со Стендинга на Маккейна. Где расхождение больше всего?</li>
+            <li>Задайте давление насыщения на 30% ниже расчётного. Как сдвинулись кривые? Теперь смените набор корреляций: расхождение стало меньше?</li>
+            <li>При каком давлении свободного газа в потоке 25%? Как это давление меняется, если поднять обводнённость до 80%?</li>
+            <li>Утяжелите нефть до 930 кг/м³ и снизьте газосодержание до 20. Во сколько раз выросла вязкость? Откройте вкладку с насосом и посмотрите на напор.</li>
+          </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. фонтан -->
+    <section class="tab-page fit" id="page-natural">
+      <div class="kpis" id="kpi-natural"></div>
+      <div class="work">
+        <div class="charts c-nat">
+          <div class="card">
+            <div class="card-head">
+              <h2>Узловой анализ на забое</h2>
+              <div class="card-tools">
+                <button class="ghost" data-pin="natural">Запомнить как базу</button>
+                <button class="ghost hidden" data-unpin="natural">Убрать базу</button>
+              </div>
+            </div>
+            <div class="ch" id="ch-nat-nodal"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Давление по стволу</h2></div>
+            <div class="ch" id="ch-nat-prof"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Свободный газ в потоке</h2></div>
+            <div class="ch" id="ch-nat-gas"></div>
+          </div>
+        </div>
+        <div class="info">
+          <div class="card"><div class="card-head"><h2>Что происходит</h2></div><div class="msgs" id="msg-natural"></div></div>
+          <div class="card"><div class="card-head"><h2>Что попробовать</h2></div>
+          <ol class="tips">
+            <li>Поднимайте обводнённость с 10 до 90%. При каком значении скважина перестаёт фонтанировать? Какая из двух кривых двигается сильнее?</li>
+            <li>Снижайте пластовое давление. Найдите минимальное, при котором фонтан ещё держится.</li>
+            <li>Удвойте газосодержание (газовый фактор вырастет вместе с ним). Что стало с VLP, а что с IPR? Почему эффекты разного знака?</li>
+            <li>Поменяйте НКТ 73 мм на 60 и на 89. Где у VLP минимум и почему малодебитной скважине в широкой трубе хуже?</li>
+            <li>Сколько дебита «стоит» одна атмосфера устьевого давления?</li>
+            <li>Нажмите «Запомнить как базу», измените один параметр и сравните кривые.</li>
+          </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. ЭЦН -->
+    <section class="tab-page fit hidden" id="page-esp">
+      <div class="kpis" id="kpi-esp"></div>
+      <div class="work">
+        <div class="charts c-esp">
+          <div class="card">
+            <div class="card-head">
+              <h2>Узловой анализ на забое</h2>
+              <div class="card-tools">
+                <button class="ghost" data-pin="esp">Запомнить как базу</button>
+                <button class="ghost hidden" data-unpin="esp">Убрать базу</button>
+              </div>
+            </div>
+            <div class="ch" id="ch-esp-nodal"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Узел на насосе: перепад давления</h2></div>
+            <div class="ch" id="ch-esp-dp"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Через насос: жидкость и газожидкостная смесь</h2></div>
+            <div class="ch" id="ch-esp-q"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2 id="passport-title">Паспортная характеристика насоса</h2></div>
+            <div class="ch" id="ch-esp-pass"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Давление по стволу</h2></div>
+            <div class="ch" id="ch-esp-prof"></div>
+          </div>
+        </div>
+        <div class="info">
+          <div class="card"><div class="card-head"><h2>Что происходит</h2></div><div class="msgs" id="msg-esp"></div></div>
+          <div class="card"><div class="card-head"><h2>Что попробовать</h2></div>
+          <ol class="tips">
+            <li>Откройте скважину «Обводнилась и встала»: фонтана нет. Подберите число ступеней так, чтобы насос попал в рабочую зону.</li>
+            <li>Двигайте частоту от 40 до 60 Гц. Как меняется напор и как дебит? Почему не пропорционально?</li>
+            <li>Поднимайте насос выше. При какой глубине газа на приёме становится больше 25%?</li>
+            <li>Включите газосепаратор и сравните напор «паспорт» и «факт» на характеристике.</li>
+            <li>Поставьте насос вдвое крупнее. Куда уехала рабочая точка относительно зелёной зоны?</li>
+            <li>Найдите режим с минимальным удельным расходом энергии на тонну нефти.</li>
+            <li>Сравните дебит жидкости на поверхности и расход смеси через насос. По какой из двух величин надо выбирать типоразмер?</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. сепарация газа на приёме -->
+    <section class="tab-page fit hidden" id="page-sep">
+      <div class="kpis" id="kpi-sep"></div>
+      <div class="strip" id="sep-bar">
+        <span class="strip-title">Условия на приёме</span>
+        <span class="strip-text" id="sep-cond"></span>
+        <button class="ghost hidden" id="sep-link" title="Снова брать давление, температуру и дебит из рабочей точки скважины">Как в скважине</button>
+        <span class="strip-text right" id="sep-geom"></span>
+      </div>
+      <div class="work">
+        <div class="charts c-pvt">
+          <div class="card">
+            <div class="card-head">
+              <h2>Баланс газа на приёме</h2>
+              <div class="card-tools">
+                <button class="ghost" data-pin="sep">Запомнить как базу</button>
+                <button class="ghost hidden" data-unpin="sep" title="Убрать базу" aria-label="Убрать базу">✕</button>
+              </div>
+            </div>
+            <div class="bal" id="sep-balance"></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h2>Естественная сепарация</h2>
+              <div class="card-tools">
+                <label class="inline hidden" id="sep-pkv-box">работа <input type="number" id="sep-pkv" min="5" max="95" step="5"> % времени</label>
+                <div class="seg" id="sep-nat"><button data-v="cont" class="on">Постоянно</button><button data-v="pkv">ПКВ</button></div>
+              </div>
+            </div>
+            <div class="ch" id="ch-s-nat"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Пузырьки у приёма <small>механистическая модель</small></h2></div>
+            <div class="ch" id="ch-s-track"></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h2 id="sep-gs-title">Газосепаратор</h2>
+              <div class="card-tools"><div class="seg" id="sep-gsx"><button data-v="q" class="on">Дебит</button><button data-v="g">Газ</button><button data-v="f">Частота</button></div></div>
+            </div>
+            <div class="ch" id="ch-s-gs"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Сравнение газосепараторов <small id="sep-rank-note"></small></h2></div>
+            <div class="rank" id="sep-rank"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Газ в насосе от дебита</h2></div>
+            <div class="ch" id="ch-s-gas"></div>
+          </div>
+        </div>
+        <div class="info">
+          <div class="card"><div class="card-head"><h2>Что происходит</h2></div><div class="msgs" id="msg-sep"></div></div>
+          <div class="card"><div class="card-head"><h2>Что попробовать</h2></div>
+          <ol class="tips">
+            <li>Почему естественная сепарация так сильно падает с ростом дебита? Посмотрите на скорость жидкости в зазоре и скорость всплытия газа.</li>
+            <li>Смените колонну со 146 на 168 мм. Насколько выросла естественная сепарация и почему?</li>
+            <li>Возьмите насос габарита 5А вместо 5 в той же колонне. Что стало с зазором и с сепарацией?</li>
+            <li>Зависит ли коэффициент сепарации от давления и температуры на приёме? Задайте их вручную и проверьте.</li>
+            <li>Переключите модель естественной сепарации с упрощённой на механистическую. Где они расходятся сильнее всего?</li>
+            <li>На графике с пузырьками найдите предельную траекторию. Как она сдвигается, если вдвое увеличить дебит?</li>
+            <li>Поставьте газосепаратор и нажмите «Запомнить как базу». Поднимите частоту с 50 до 60 Гц: что изменилось?</li>
+            <li>Щёлкните по другому типу в сравнении газосепараторов. Какой лучше при малом дебите, а какой при большом?</li>
+            <li>Включите «ПКВ» и задайте работу 20% времени. Почему при большом притоке сепарация пропадает совсем?</li>
+            <li>Как улучшить сепарацию газа: что бы вы посоветовали по конструкции скважины и компоновке насоса?</li>
+          </ol></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. анализ ЭЦН: насос отдельно от скважины -->
+    <section class="tab-page fit hidden" id="page-bench">
+      <div class="kpis" id="kpi-bench"></div>
+      <div class="strip" id="bench-bar">
+        <span class="strip-title">Условия на приёме</span>
+        <span class="strip-text" id="bench-cond"></span>
+        <button class="ghost hidden" id="bench-link" title="Снова брать давление, температуру, дебит и сепарацию из рабочей точки скважины">Как в скважине</button>
+        <span class="strip-text right" id="bench-model"></span>
+      </div>
+      <div class="work">
+        <div class="charts c-pvt">
+          <div class="card">
+            <div class="card-head">
+              <h2>Перепад давления от подачи</h2>
+              <div class="card-tools">
+                <button class="ghost" data-pin="bench">Запомнить как базу</button>
+                <button class="ghost hidden" data-unpin="bench" title="Убрать базу" aria-label="Убрать базу">✕</button>
+              </div>
+            </div>
+            <div class="ch" id="ch-b-dp"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Давление и газ по ступеням</h2></div>
+            <div class="ch" id="ch-b-st"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Температура на выкиде</h2></div>
+            <div class="ch" id="ch-b-t"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Деградация напора по газу <small>модели Unifloc</small></h2></div>
+            <div class="ch" id="ch-b-degr"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>КПД и мощность</h2></div>
+            <div class="ch" id="ch-b-eff"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Напор ступени вдоль насоса</h2></div>
+            <div class="ch" id="ch-b-head"></div>
+          </div>
+        </div>
+        <div class="info">
+          <div class="card"><div class="card-head"><h2>Что происходит</h2></div><div class="msgs" id="msg-bench"></div></div>
+          <div class="card"><div class="card-head"><h2>Что попробовать</h2></div>
+          <ol class="tips">
+            <li>Почему на смеси перепад давления меньше, чем на воде, даже когда газа на приёме нет?</li>
+            <li>Задайте давление на приёме вручную и снижайте его. При каком давлении насос срывает подачу? Сравните с графиком свободного газа на вкладке «Флюид».</li>
+            <li>Задайте «Газ в затруб» 0%, потом 80%. Как меняются первые ступени на графике напора вдоль насоса?</li>
+            <li>Нажмите «Запомнить как базу» и смените тип насоса по работе с газом. Сколько атмосфер перепада это возвращает?</li>
+            <li>Переключите поправку на газ с «в каждой ступени» на «по газу на приёме». Какой вариант строже и почему?</li>
+            <li>Поднимите частоту с 50 до 60 Гц. Во сколько раз выросли перепад и мощность? Сходится ли это с законами подобия?</li>
+            <li>Откуда берётся нагрев потока в насосе? Почему левее рабочей зоны он растёт так резко?</li>
+            <li>На вкладке «Флюид» задайте вязкость нефти при Pнас 50 сП. Что стало с перепадом и КПД? Выключите поправку на вязкость и сравните.</li>
+            <li>Являются ли напор, КПД и мощность насоса независимыми характеристиками?</li>
+          </ol></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. ПЭД и кабель: электрическая часть установки -->
+    <section class="tab-page fit hidden" id="page-motor">
+      <div class="kpis" id="kpi-motor"></div>
+      <div class="strip" id="motor-bar">
+        <span class="strip-title">Режим насоса</span>
+        <span class="strip-text" id="motor-cond"></span>
+        <button class="ghost hidden" id="motor-link" title="Снова брать давление на приёме и дебит из рабочей точки скважины">Как в скважине</button>
+        <span class="strip-text right" id="motor-name"></span>
+      </div>
+      <div class="work">
+        <div class="charts c-pvt">
+          <div class="card">
+            <div class="card-head">
+              <h2>Двигатель от загрузки</h2>
+              <div class="card-tools">
+                <button class="ghost" data-pin="motor">Запомнить как базу</button>
+                <button class="ghost hidden" data-unpin="motor" title="Убрать базу" aria-label="Убрать базу">✕</button>
+              </div>
+            </div>
+            <div class="ch" id="ch-m-load"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Ток от напряжения на устье</h2></div>
+            <div class="ch" id="ch-m-u"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Куда уходит мощность</h2></div>
+            <div class="bal" id="motor-balance"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Ток и загрузка от дебита</h2></div>
+            <div class="ch" id="ch-m-q"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Частота: нужная и располагаемая мощность</h2></div>
+            <div class="ch" id="ch-m-f"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Кабель: потери от сечения <small id="motor-cab-note"></small></h2></div>
+            <div class="bal" id="motor-cables"></div>
+          </div>
+        </div>
+        <div class="info">
+          <div class="card"><div class="card-head"><h2>Что происходит</h2></div><div class="msgs" id="msg-motor"></div></div>
+          <div class="card"><div class="card-head"><h2>Что попробовать</h2></div>
+          <ol class="tips">
+            <li>Задайте напряжение на устье вручную и двигайте его вниз и вверх. Где минимум тока? Почему ток растёт и при пониженном, и при повышенном напряжении?</li>
+            <li>Поставьте двигатель вдвое мощнее подобранного. Что стало с cos φ, КПД и током? Чем плох двигатель «с запасом»?</li>
+            <li>Поднимите частоту с 50 до 60 Гц. Во сколько раз выросла мощность на валу и во сколько раз располагаемая мощность двигателя?</li>
+            <li>Смените кабель с 16 на 10 мм². Сколько киловатт теряется дополнительно и сколько это мегаватт-часов в год?</li>
+            <li>Увеличьте глубину спуска на 500 м. Какое напряжение теперь нужно на устье?</li>
+            <li>Задайте дебит левее рабочей зоны насоса. Как по току отличить работу на закрытую задвижку от нормального режима?</li>
+            <li>На вкладке «Флюид» поднимите обводнённость до 95%. Почему ток вырос, хотя напор насоса не изменился?</li>
+            <li>Сравните удельный расход энергии у «Малодебитной» и «Высокодебитной обводнённой». Откуда разница?</li>
+          </ol></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 9. температура потока по стволу -->
+    <section class="tab-page fit hidden" id="page-temp">
+      <div class="kpis" id="kpi-temp"></div>
+      <div class="strip" id="temp-bar">
+        <span class="strip-title">Скважина</span>
+        <span class="seg" id="temp-mode"><button type="button" data-mode="natural">Фонтан</button><button type="button" data-mode="esp">С ЭЦН</button></span>
+        <span class="strip-text" id="temp-cond"></span>
+        <span class="strip-text right" id="temp-name">теплообмен с породой: модель Хасана-Кабира, как в Unifloc VBA</span>
+      </div>
+      <div class="work">
+        <div class="charts c-pvt c-temp">
+          <div class="card tall">
+            <div class="card-head"><h2>Температура по глубине <small id="temp-prof-note"></small></h2></div>
+            <div class="ch" id="ch-t-prof"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Температура на устье от дебита</h2></div>
+            <div class="ch" id="ch-t-q"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Две модели рядом</h2></div>
+            <div class="bal" id="temp-models"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Прогрев после запуска <small id="temp-warm-note"></small></h2></div>
+            <div class="ch" id="ch-t-warm"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Температура по пути</h2></div>
+            <div class="bal" id="temp-chain"></div>
+          </div>
+        </div>
+        <div class="info">
+          <div class="card"><div class="card-head"><h2>Что происходит</h2></div><div class="msgs" id="msg-temp"></div></div>
+          <div class="card"><div class="card-head"><h2>Что попробовать</h2></div>
+          <ol class="tips">
+            <li>Переключите модель на расчётную. На сколько градусов устье теплее, чем было задано? Изменился ли дебит и почему?</li>
+            <li>По графику «от дебита» найдите температуру на устье при половине текущего дебита. Почему малодебитная скважина холодная?</li>
+            <li>Уменьшите время работы до одних суток. Почему сразу после запуска устье холоднее?</li>
+            <li>Переключите на «С ЭЦН». Где на профиле скачок температуры и откуда он берётся?</li>
+            <li>На вкладке «Затруб» поднимите затрубное давление, чтобы уровень опустился. Что стало с температурой на устье?</li>
+            <li>Поднимите обводнённость до 90%. Почему устье стало теплее при том же дебите?</li>
+            <li>В расчётной модели поток на забое теплее пласта. Откуда берётся тепло? Что изменится при обводнённости 90% и почему?</li>
+            <li>Откройте «Разбор режима», вид «Газ и режим». Как изменилась доля газа у устья после переключения модели и почему?</li>
+          </ol></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. штуцер: узел на устье -->
+    <section class="tab-page fit hidden" id="page-choke">
+      <div class="kpis" id="kpi-choke"></div>
+      <div class="strip" id="choke-bar">
+        <span class="strip-title">Скважина</span>
+        <span class="seg" id="choke-mode"><button type="button" data-mode="natural">Фонтан</button><button type="button" data-mode="esp">С ЭЦН</button></span>
+        <span class="strip-text" id="choke-cond"></span>
+        <span class="strip-text right" id="choke-model">модель Перкинса, перенос Cchoke из Unifloc VBA</span>
+      </div>
+      <div class="work">
+        <div class="charts c-pvt">
+          <div class="card">
+            <div class="card-head">
+              <h2>Узел на устье</h2>
+              <div class="card-tools">
+                <button class="ghost" data-pin="choke">Запомнить как базу</button>
+                <button class="ghost hidden" data-unpin="choke" title="Убрать базу" aria-label="Убрать базу">✕</button>
+              </div>
+            </div>
+            <div class="ch" id="ch-c-node"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Дебит от диаметра штуцера</h2></div>
+            <div class="ch" id="ch-c-reg"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Диаметры <small id="choke-tab-note"></small></h2></div>
+            <div class="bal" id="choke-table"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Забой: лифт со штуцером и без</h2></div>
+            <div class="ch" id="ch-c-bot"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Характеристика штуцера <small id="choke-char-note"></small></h2></div>
+            <div class="ch" id="ch-c-char"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Давление по пути</h2></div>
+            <div class="bal" id="choke-chain"></div>
+          </div>
+        </div>
+        <div class="info">
+          <div class="card"><div class="card-head"><h2>Что происходит</h2></div><div class="msgs" id="msg-choke"></div></div>
+          <div class="card"><div class="card-head"><h2>Что попробовать</h2></div>
+          <ol class="tips">
+            <li>Включите штуцер 8 мм на «Молодой фонтанирующей». Уменьшайте диаметр: как движется рабочая точка на узле устья?</li>
+            <li>При каком диаметре истечение становится критическим? Что происходит с дебитом, если после этого менять линейное давление?</li>
+            <li>Поднимите линейное давление с 10 до 30 атм при штуцере 6 мм и при 20 мм. Почему реакция скважины разная?</li>
+            <li>Почему на графике «Характеристика штуцера» левее критического отношения дебит не растёт?</li>
+            <li>Зачем фонтанную скважину вообще штуцируют, если штуцер снимает дебит?</li>
+            <li>Переключите на «С ЭЦН». Насколько штуцер 6 мм снижает дебит здесь и почему меньше, чем на фонтане?</li>
+            <li>Подберите штуцер, чтобы забойное давление «Высокого газового фактора» было не ниже давления насыщения.</li>
+          </ol></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. затруб: динамический уровень -->
+    <section class="tab-page fit hidden" id="page-ann">
+      <div class="kpis" id="kpi-ann"></div>
+      <div class="strip" id="ann-bar">
+        <span class="strip-title">Режим на приёме</span>
+        <span class="strip-text" id="ann-cond"></span>
+        <button class="ghost hidden" id="ann-link" title="Снова брать давление на приёме и дебит из рабочей точки скважины">Как в скважине</button>
+        <span class="strip-text right" id="ann-name"></span>
+      </div>
+      <div class="work">
+        <div class="charts c-pvt">
+          <div class="card">
+            <div class="card-head">
+              <h2>Давление по глубине <small id="ann-prof-note"></small></h2>
+              <div class="card-tools">
+                <button class="ghost" data-pin="ann">Запомнить как базу</button>
+                <button class="ghost hidden" data-unpin="ann" title="Убрать базу" aria-label="Убрать базу">✕</button>
+              </div>
+            </div>
+            <div class="ch" id="ch-a-prof"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Три модели при одних условиях</h2></div>
+            <div class="bal" id="ann-models"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Уровень от затрубного давления</h2></div>
+            <div class="ch" id="ch-a-pcas"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Столб под уровнем: плотность <small id="ann-col-note"></small></h2></div>
+            <div class="ch" id="ch-a-col"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Уровень от дебита скважины</h2></div>
+            <div class="ch" id="ch-a-q"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Эхолот: давление на приёме по уровню</h2></div>
+            <div class="ch" id="ch-a-echo"></div>
+          </div>
+        </div>
+        <div class="info">
+          <div class="card"><div class="card-head"><h2>Что происходит</h2></div><div class="msgs" id="msg-ann"></div></div>
+          <div class="card"><div class="card-head"><h2>Что попробовать</h2></div>
+          <ol class="tips">
+            <li>Переключите модель с простой оценки на «как в Unifloc VBA». На сколько метров поднялся уровень? Почему дебит скважины не изменился?</li>
+            <li>Поднимайте затрубное давление. При каком значении уровень дойдёт до приёма? Сравните с предельным давлением в пояснениях.</li>
+            <li>Поставьте газосепаратор. Газа в насосе стало меньше, а что стало с уровнем и почему?</li>
+            <li>По графику «Эхолот» найдите давление на приёме для уровня 800 м по трём моделям. Какой получился разброс?</li>
+            <li>На вкладке «Флюид» поднимите обводнённость до 90%. Почему три модели сблизились?</li>
+            <li>Смените колонну на более широкую. Как изменились сечение кольца и уровень в моделях с барботажем?</li>
+            <li>Задайте давление на приёме вручную выше давления насыщения. Что стало с газом в затрубе и с разницей между моделями?</li>
+            <li>Замер эхолотом на 300 м ниже расчётного уровня. Назовите три возможные причины.</li>
+          </ol></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- по стволу: профили в рабочей точке -->
+    <section class="tab-page fit hidden" id="page-prof">
+      <div class="strip">
+        <div class="seg an-view" title="Один режим вдоль ствола или как дебит меняется от параметров"><button type="button" data-tab="prof">По глубине</button><button type="button" data-tab="sens">Чувствительность</button></div>
+        <div class="seg" id="prof-mode"><button data-v="natural" class="on">Фонтан</button><button data-v="esp">ЭЦН</button></div>
+        <div class="seg" id="prof-view" title="Один график крупно или все шесть сразу"><button data-v="p" class="on">Давление</button><button data-v="t">Температура</button><button data-v="gas">Газ и режим</button><button data-v="v">Скорости</button><button data-v="rho">Плотность</button><button data-v="grad">Градиент</button><button data-v="map">Карта режимов</button><button data-v="all">Все шесть</button></div>
+        <span class="strip-text" id="prof-cond"></span>
+        <span class="strip-text right" id="prof-name"></span>
+      </div>
+      <div class="work">
+        <div class="charts c-pvt" id="prof-charts">
+          <div class="card" data-view="p">
+            <div class="card-head"><h2>Давление</h2></div>
+            <div class="ch" id="ch-p-p"></div>
+          </div>
+          <div class="card" data-view="t">
+            <div class="card-head"><h2>Температура <small id="prof-t-note"></small></h2></div>
+            <div class="ch" id="ch-p-t"></div>
+          </div>
+          <div class="card" data-view="gas">
+            <div class="card-head"><h2>Газ в потоке и режим течения <small id="prof-reg-note"></small></h2></div>
+            <div class="ch" id="ch-p-gas"></div>
+          </div>
+          <div class="card" data-view="v">
+            <div class="card-head"><h2>Скорости жидкости и газа</h2></div>
+            <div class="ch" id="ch-p-v"></div>
+          </div>
+          <div class="card" data-view="rho">
+            <div class="card-head"><h2>Плотность смеси</h2></div>
+            <div class="ch" id="ch-p-rho"></div>
+          </div>
+          <div class="card" data-view="grad">
+            <div class="card-head"><h2>Из чего складывается градиент давления</h2></div>
+            <div class="ch" id="ch-p-grad"></div>
+          </div>
+          <div class="card hidden" data-view="map">
+            <div class="card-head"><h2>Карта режимов течения <small id="prof-map-note"></small></h2></div>
+            <div class="ch" id="ch-p-map"></div>
+            <p class="hint tight" id="prof-map-hint"></p>
+          </div>
+        </div>
+        <div class="info">
+          <div class="card"><div class="card-head"><h2>Что происходит</h2></div><div class="msgs" id="msg-prof"></div></div>
+          <div class="card"><div class="card-head"><h2>Что попробовать</h2></div>
+          <ol class="tips">
+            <li>Найдите глубину, с которой в потоке появляется свободный газ. Какое там давление? Сравните с давлением насыщения.</li>
+            <li>Смените корреляцию с Беггса-Брилла на Ансари. Как изменились режимы течения и забойное давление?</li>
+            <li>Почему доля газа в сечении меньше его доли в расходе? Где по стволу разница самая большая?</li>
+            <li>Увеличьте дебит (продуктивность или пластовое давление). Что стало с долей трения в градиенте?</li>
+            <li>Поставьте НКТ меньшего диаметра. Как изменились скорости и режим течения у устья?</li>
+            <li>Откройте «Карту режимов». В какую сторону идёт путь скважины от забоя к устью и почему? Что нужно изменить, чтобы дойти до кольцевого режима?</li>
+            <li>Переключите на ЭЦН. Почему под насосом газ есть, сразу над насосом его нет, а к устью он появляется снова?</li>
+          </ol></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. чувствительность -->
+    <section class="tab-page hidden" id="page-sens">
+      <div class="strip">
+        <div class="seg an-view" title="Один режим вдоль ствола или как дебит меняется от параметров"><button type="button" data-tab="prof">По глубине</button><button type="button" data-tab="sens">Чувствительность</button></div>
+        <span class="strip-text">как дебит меняется, если двигать параметры скважины</span>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>Торнадо: что сильнее всего двигает дебит</h2>
+          <div class="card-tools">
+            <div class="seg" id="sens-mode"><button data-v="natural" class="on">Фонтан</button><button data-v="esp">ЭЦН</button></div>
+            <div class="seg" id="sens-metric"><button data-v="q_liq" class="on">Жидкость</button><button data-v="q_oil">Нефть</button></div>
+            <label class="inline">Отклонение
+              <select id="sens-delta"><option value="0.1">±10%</option><option value="0.2" selected>±20%</option><option value="0.3">±30%</option></select>
+            </label>
+            <button class="primary" id="sens-run">Построить</button>
+          </div>
+        </div>
+        <p class="hint">Каждый параметр по очереди отклоняется вниз (синий) и вверх (оранжевый), остальные остаются как в панели слева. Обводнённость меняется в процентных пунктах.</p>
+        <div id="ch-tornado" class="placeholder">Нажмите «Построить».</div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>Семейство кривых</h2>
+          <div class="card-tools">
+            <label class="inline">Параметр <select id="fam-key"></select></label>
+            <label class="inline fam-range">от <input type="number" id="fam-from"></label>
+            <label class="inline fam-range">до <input type="number" id="fam-to"></label>
+            <label class="inline fam-range">кривых <select id="fam-n"><option>3</option><option>4</option><option selected>5</option><option>6</option><option>7</option></select></label>
+            <button class="primary" id="fam-run">Построить</button>
+          </div>
+        </div>
+        <p class="hint">Один параметр принимает несколько значений, остальное берётся из панели слева. Режим (фонтан или ЭЦН) тот же, что выбран для торнадо.</p>
+        <div class="grid g-fam">
+          <div id="ch-fam" class="placeholder">Нажмите «Построить».</div>
+          <div id="ch-fam-q"></div>
+        </div>
+      </div>
+      <div class="card"><div class="card-head"><h2>Что попробовать</h2></div>
+        <ol class="tips">
+          <li>Назовите три параметра, которые сильнее всего влияют на дебит фонтанной скважины. Тот же ли список для ЭЦН?</li>
+          <li>Почему для ЭЦН диаметр НКТ почти ничего не решает, а для фонтана решает?</li>
+          <li>Постройте семейство по обводнённости для фонтана. Дебит падает равномерно или есть обрыв?</li>
+          <li>Постройте семейство по корреляциям. Насколько ответ зависит от выбора модели потока?</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- 4. конструкция -->
+    <section class="tab-page fit hidden" id="page-well">
+      <div class="work solo">
+        <div class="charts c-well">
+          <div class="card">
+            <div class="card-head">
+              <h2>Конструкция скважины</h2>
+              <div class="card-tools">
+                <div class="seg" id="well-mode"><button data-v="natural" class="on">Фонтан</button><button data-v="esp">ЭЦН</button></div>
+              </div>
+            </div>
+            <div class="ch" id="ch-well"></div>
+            <p class="hint tight">Глубины в масштабе. Диаметры и длина насосной установки показаны условно.</p>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Давление по стволу</h2></div>
+            <div class="ch" id="ch-well-prof"></div>
+          </div>
+          <div class="card scroll">
+            <div class="card-head"><h2>Паспорт скважины</h2></div>
+            <div class="pass" id="well-pass"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="chart.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
