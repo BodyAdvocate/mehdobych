@@ -1072,9 +1072,11 @@ function renderSep() {
     tr.captured.forEach((t, i) => s.push({ name: 'попадает в насос', legend: i === 0, color: TO_PUMP, width: 1.6, x: t.x, y: t.y }));
     s.push({ name: 'предельная траектория', color: C.ink, width: 2.6, x: tr.limit.x, y: tr.limit.y });
     tk.className = 'ch';
-    Chart.draw(tk, { height: CH(300), series: s, hover: false, xMin: 0, xMax: tr.gap, yMin: 0, yMax: tr.h * 1.12, xLabel: 'Расстояние от корпуса насоса до колонны, мм', yLabel: 'Высота над низом приёма, см',
+    // как в VBA: ниже зоны поворота пузырьки всплывают вертикально (от -0,2·h), уходящие в затруб видны и выше приёма (до 1,2·h)
+    Chart.draw(tk, { height: CH(300), series: s, hover: false, xMin: 0, xMax: tr.gap, yMin: -tr.h * 0.2, yMax: tr.h * 1.25, xLabel: 'Расстояние от корпуса насоса до колонны, мм', yLabel: 'Высота над низом приёма, см',
       bands: [{ x0: 0, x1: tr.ri, color: TO_PUMP, label: 'в насос' }, { x0: tr.ri, x1: tr.gap, color: TO_ANN, label: 'в затруб' }],
-      markers: [{ x: tr.ri, y: tr.limit.y[tr.limit.y.length - 1], color: C.ink, r: 4, label: `в затруб ${fmt(pc(op.k_mech))}%` }] });
+      hlines: [{ y: tr.h, color: PAL.ink3, label: 'верх приёма' }, { y: 0, color: PAL.ink3, label: 'низ приёма' }],
+      markers: [{ x: tr.ri, y: tr.hi != null ? tr.hi : tr.h * tr.ri / tr.gap, color: C.ink, r: 4, label: `в затруб ${fmt(pc(op.k_mech))}%` }] });
   } else { tk.className = 'ch placeholder'; tk.textContent = 'Свободного газа на приёме нет: траектории строить не для чего.'; }
 
   /* 4. характеристика газосепаратора */

@@ -2456,11 +2456,11 @@ def calc_sep(c: Case, pkv: float | None = None, n: int = 28) -> dict:
     try:
         tr = marquez.tracks(ns)
     except Exception:
-        tr = {'limit': [], 'captured': [], 'escaped': [], 'ri': ns.d_intake_m / 2}
+        tr = {'limit': [], 'captured': [], 'escaped': [], 'ri': ns.d_intake_m / 2, 'entry': None}
     rp_m = ns.d_intake_m / 2
     mm = lambda pts_: {'x': [(r - rp_m) * 1000.0 for _, r in pts_], 'y': [h * 100.0 for h, _ in pts_]}  # noqa: E731
     tracks = {'limit': mm(tr['limit']), 'captured': [mm(t) for t in tr['captured']], 'escaped': [mm(t) for t in tr['escaped']],
-              'ri': (tr['ri'] - rp_m) * 1000.0, 'gap': round((ns.d_cas_m - ns.d_intake_m) / 2 * 1000.0, 2), 'h': H_INTAKE * 100.0}
+              'ri': (tr['ri'] - rp_m) * 1000.0, 'hi': tr['entry'][0] * 100.0 if tr.get('entry') else None, 'gap': round((ns.d_cas_m - ns.d_intake_m) / 2 * 1000.0, 2), 'h': H_INTAKE * 100.0}
 
     # газосепаратор: характеристика при условиях на его входе (после естественной сепарации)
     g_in = op['gas_nat']

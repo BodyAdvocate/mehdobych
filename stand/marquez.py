@@ -124,16 +124,26 @@ def ksep_pkv(ns):
 
 
 def tracks(ns) -> dict:
-    """Траектории пузырьков для картинки (как build_bubble_tracks_mechanistic_Marquez в VBA).
+    """Траектории пузырьков для картинки, как build_bubble_tracks_mechanistic_Marquez в VBA.
 
     limit: предельная траектория, приходит в верхнюю точку приёма у корпуса насоса. captured: пузырьки, попадающие
     в приём на разной высоте. escaped: пузырьки, проходящие верх приёма на разных радиусах и уходящие в затруб.
-    Точки заданы как (высота над низом приёма, радиус), м.
+    Точки заданы как (высота над низом приёма, радиус), м, и идут против хода пузырька: от конца пути к началу.
+
+    Как в VBA, у каждой траектории есть путь вне зоны поворота потока. Ниже зоны жидкость идёт строго вверх, и пузырёк
+    всплывает вертикально: VBA добавляет точку (-0,2·h, r на границе зоны) «для красивого отображения». Пузырьки,
+    уходящие в затруб, VBA начинает с высоты 1,2·h: выше приёма они тоже всплывают вертикально.
+    entry: точки входа в зону поворота (высота, радиус) в том же порядке, для подписи предельной траектории.
     """
     rc, rp, hp = ns.d_cas_m / 2, ns.d_intake_m / 2, ns.h_intake_m
     if ns.q_gas_rcm3day < 0.001:
-        return {'limit': [], 'captured': [], 'escaped': [], 'ri': rp}
-    ri, lim = track(ns, hp, rp)
-    captured = [track(ns, hp * i / 4.0, rp)[1] for i in (1, 2, 3)]
-    escaped = [track(ns, hp * 1.2, rp + (rc - rp) * i / 5.0)[1][1:] for i in (1, 2, 3, 4)]
-    return {'limit': lim, 'captured': captured, 'escaped': escaped, 'ri': ri}
+        return {'limit': [], 'captured': [], 'escaped': [], 'ri': rp, 'entry': None}
+
+    def full(h0, r0):
+        r, pts = track(ns, h0, r0)
+        return r, pts[-1], pts + [(-0.2 * hp, r)]
+
+    ri, entry, lim = full(hp, rp)
+    captured = [full(hp * i / 4.0, rp)[2] for i in (1, 2, 3)]
+    escaped = [full(hp * 1.2, rp + (rc - rp) * i / 5.0)[2] for i in (1, 2, 3, 4)]
+    return {'limit': lim, 'captured': captured, 'escaped': escaped, 'ri': ri, 'entry': entry}
