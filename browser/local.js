@@ -12,7 +12,7 @@
   const box = document.createElement('div');
   box.id = 'boot';
   box.setAttribute('role', 'status');
-  box.style.cssText = 'position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:var(--bg);font:14px/1.45 "Segoe UI",system-ui,sans-serif;color:var(--ink)';
+  box.style.cssText = 'position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:var(--bg);font:14px/1.45 var(--font);color:var(--ink)';
   box.innerHTML = '<div style="width:min(440px,86vw);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:22px 24px">'
     + '<div style="font-size:20px;font-weight:650">Мехдобыч</div>'
     + '<div id="boot-text" style="margin-top:10px;color:var(--ink-2)">Запускаю расчётное ядро</div>'

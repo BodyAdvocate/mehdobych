@@ -422,10 +422,13 @@ check('режимы Ансари: участки без разрывов пок�
       and all(g['code'] in E.REGIMES and g['code'] != 'na' for g in segs), ', '.join(g['name'] for g in segs))
 _, _, pp4 = prof_of('young', 'natural', 4)
 _, _, pp0 = prof_of('young', 'natural', 0)
-_an = lambda segs: all(g['code'] == 'liq' or g['code'].startswith('an') for g in segs)  # noqa: E731
-check('режимы течения всегда по модели Ансари: и у Беггса-Брилла (его карта для горизонтальной трубы), и у Хагедорна-Брауна',
-      len(pp4['regimes']) >= 1 and len(pp0['regimes']) >= 1 and _an(pp4['regimes']) and _an(pp0['regimes'])
-      and pp0['regime_src'] == 'по модели Ансари' and any('горизонтальной трубы' in n['text'] for n in pp0['notes']), ', '.join(g['name'] for g in pp0['regimes']))
+check('Хагедорн-Браун режимы не различает (участков нет, есть пояснение); у Беггса-Брилла они есть',
+      pp4['regimes'] == [] and any('не различает' in n['text'] for n in pp4['notes']) and len(pp0['regimes']) >= 1)
+check('режимы на схеме скважины: участки без разрывов, у трёх корреляций берутся из модели Ансари',
+      all(p['flow'] and p['flow'][0]['h0'] == 0.0 and abs(p['flow'][-1]['h1'] - cp1.h_perf) < 1e-6
+          and all(abs(a['h1'] - b['h0']) < 1e-6 for a, b in zip(p['flow'], p['flow'][1:]))
+          and all(g['code'] == 'liq' or g['code'].startswith('an') for g in p['flow']) for p in (pp0, pp1, pp4)),
+      ', '.join('%s %.0f–%.0f м' % (g['name'], g['h0'], g['h1']) for g in pp1['flow']))
 cp2, rp2, pp2 = prof_of('watered', 'esp', 0)
 nt2 = pp2['n_tub']
 check('ЭЦН: на насосе скачок давления и нагрев, ниже и выше насоса свои участки',
@@ -437,6 +440,9 @@ check('ЭЦН: на насосе скачок давления и нагрев, 
 big2 = [g for g in pp2['regimes'] if g['code'] == 'liq']
 check('ЭЦН: сразу над насосом давление выше давления насыщения, свободного газа нет; к устью он появляется снова',
       pp2['gas'][nt2 - 1] < 1e-6 and pp2['gas'][0] > 0.05 and big2 and big2[0]['h1'] == cp2.h_pump, 'без газа %.0f–%.0f м' % (big2[0]['h0'], big2[0]['h1']))
+check('режимы на схеме скважины с ЭЦН: сразу над насосом газа нет, граница участков проходит по насосу',
+      any(abs(g['h1'] - cp2.h_pump) < 1e-6 and g['code'] == 'liq' for g in pp2['flow']) and any(abs(g['h0'] - cp2.h_pump) < 1e-6 for g in pp2['flow'])
+      and abs(pp2['flow'][-1]['h1'] - cp2.h_perf) < 1e-6, ', '.join('%s %.0f–%.0f м' % (g['name'], g['h0'], g['h1']) for g in pp2['flow']))
 check('новые профили не меняют расчёт скважины: рабочая точка та же, что без профиля',
       abs(E.calc_esp(cp2, with_profile=False)['op']['q_liq'] - rp2['op']['q_liq']) < 1e-9)
 
@@ -463,9 +469,8 @@ ix_mid = mp1['nx'] // 2
 col = [mp1['legend'][mp1['cells'][iy][-1]]['code'] for iy in range(mp1['ny'] // 3)]
 check('физика карты: при большой скорости газа и малой скорости жидкости режим кольцевой, при малой скорости газа пузырьковый',
       all(k == 'an105' for k in col) and mp1['legend'][mp1['cells'][mp1['ny'] // 3][0]]['code'] == 'an102')
-check('карта режимов есть при любой корреляции и строится по Ансари; ствол лежит в областях своих режимов',
-      pp4['map'] is not None and all(k == 'liq' or k.startswith('an') for k in pp0['map']['codes'] + pp4['map']['codes'])
-      and pp0['map']['track']['other'] <= 3 and pp4['map']['track']['other'] <= 3)
+check('Хагедорн-Браун: карты нет; Беггс-Брилл: карта есть, ствол лежит в областях своих режимов без исключений',
+      pp4['map'] is None and pp0['map']['track']['other'] == 0 and len(pp0['map']['codes']) == 4)
 check('ЭЦН: на карту нанесены только НКТ (участок под насосом в колонне другого диаметра не входит)',
       pp2['map']['below_pump'] and max(pp2['map']['track']['h']) <= cp2.h_pump and pp2['map']['d'] == cp2.d_tub)
 
@@ -755,7 +760,7 @@ check('каждая переменная цвета из стилей есть �
 _pal = set(_re.findall(r'\bPAL\.([a-zA-Z0-9]+)', _src['app.js'] + _src['chart.js'])); _pk = set(_re.findall(r"\b([a-zA-Z0-9]+): ['\[]", _src['palette.js']))
 check('каждый цвет графиков (PAL.имя) есть в палитре', _pal <= _pk, ', '.join(sorted(_pal - _pk)) or f'{len(_pal)} имён')
 _fs = set(_re.findall(r'font-size: ([0-9.]+)px', _src['style.css']))
-check('размеров шрифта в стилях шесть: 11, 12, 13, 14, 16, 20', _fs == {'11', '12', '13', '14', '16', '20'}, ', '.join(sorted(_fs, key=float)))
+check('размеров шрифта в стилях семь: 11, 12, 13, 14, 16, 20, 26', _fs == {'11', '12', '13', '14', '16', '20', '26'}, ', '.join(sorted(_fs, key=float)))
 check('пояснения справа по умолчанию показаны, их можно свернуть, шапка при этом не меняется',
       'notes: true,' in _src['app.js'] and 'body.no-notes .info > .card { display: none; }' in _src['style.css'] and 'notes' not in _src['index.html'].split('</header>')[0])
 check('левая панель параметров по умолчанию показана, её можно свернуть; «Скрыть» есть у каждой карточки пояснений',

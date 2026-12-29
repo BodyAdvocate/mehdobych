@@ -11,7 +11,7 @@ import sys
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WEB_FILES = ['index.html', 'app.js', 'chart.js', 'palette.js', 'style.css']
+WEB_FILES = ['index.html', 'app.js', 'chart.js', 'palette.js', 'style.css', 'fonts.css']
 BROWSER_FILES = ['local.js', 'worker.js']
 SKIP_PY = {'server.py'}  # в браузере сервера нет
 
@@ -42,7 +42,7 @@ def site_index(ver: str) -> str:
     anchor = '<script src="chart.js"></script>'
     assert s.count(anchor) == 1, 'в web/index.html не найдено подключение chart.js'
     s = s.replace(anchor, f'<script src="local.js" data-v="{ver}"></script>\n' + anchor)
-    for f in ('style.css', 'palette.js', 'chart.js', 'app.js', 'local.js'):
+    for f in ('style.css', 'fonts.css', 'palette.js', 'chart.js', 'app.js', 'local.js'):
         s = s.replace(f'"{f}"', f'"{f}?v={ver}"')
     return s
 

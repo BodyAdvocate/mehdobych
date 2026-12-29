@@ -61,7 +61,9 @@ const Chart = (() => {
   /* Подсказка у курсора. Сначала справа от него, если не помещается, то слева; если не помещается ни там, ни там
      (узкий график), то под курсором или над ним, по ширине в пределах графика. За край графика не выходит. */
   function placeTip(tip, host, ev) {
-    const hr = host.getBoundingClientRect(), cx = ev.clientX - hr.left, cy = ev.clientY - hr.top, gap = 14, pad = 4;
+    // на большом экране интерфейс увеличен (body zoom): экранные пиксели переводим в пиксели раскладки
+    const br = host.getBoundingClientRect(), k = br.width / host.offsetWidth || 1, hr = { width: br.width / k, height: br.height / k };
+    const cx = (ev.clientX - br.left) / k, cy = (ev.clientY - br.top) / k, gap = 14, pad = 4;
     tip.classList.remove('wrap');
     tip.style.maxWidth = Math.max(120, hr.width - 2 * pad) + 'px';
     if (tip.scrollWidth > tip.clientWidth + 1) tip.classList.add('wrap');   // подсказка шире графика: разрешаем перенос строк
@@ -82,7 +84,42 @@ const Chart = (() => {
             series: [{name, color, x, y, dash, width, axis, opacity, legend, unit}],
             bands: [{x0, x1, color, label}], hlines: [{y, color, dash, label}], vlines: [{x, color, dash, label, row}],
             markers: [{x, y, color, hollow, label, axis}], xUnit, yUnit, height } */
+  /* Плавный переход: если график тот же, а числа другие, старые кривые и точка перетекают в новые за 0,18 с.
+     Точка при этом всё время лежит на пересечении своих кривых: сдвигаются данные, а не картинка */
+  const MOVE_MS = 180, still = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const mix = (a, b, k) => typeof a === 'number' && typeof b === 'number' && isFinite(a) && isFinite(b) ? a + (b - a) * k : b;
+  const mixArr = (a, b, k) => b.map((v, i) => mix(a[i], v, k));
+  const mixObj = (a, b, k) => { const o = Object.assign({}, b); for (const q in b) if (typeof b[q] === 'number') o[q] = mix(a[q], b[q], k); return o; };
+  const LISTS = ['markers', 'hlines', 'vlines', 'bands', 'ybands'];
+  const alike = (a, b) => (a.series || []).length === (b.series || []).length && !!a.logY === !!b.logY && a.xLabel === b.xLabel && a.yLabel === b.yLabel && !a.xCats && !b.xCats
+    && (b.series || []).every((s, i) => { const t = a.series[i]; return s && t && s.x && t.x && s.x.length === t.x.length && s.name === t.name && s.axis === t.axis; });
+  const between = (a, b, k) => {
+    const o = mixObj(a, b, k);
+    o.series = b.series.map((s, i) => Object.assign({}, s, { x: mixArr(a.series[i].x, s.x, k), y: mixArr(a.series[i].y, s.y, k) }));
+    for (const n of LISTS) if (b[n] && a[n] && a[n].length === b[n].length) o[n] = b[n].map((v, i) => v && a[n][i] ? mixObj(a[n][i], v, k) : v);
+    return o;
+  };
+  const numbers = c => JSON.stringify([(c.series || []).map(s => s && [s.x, s.y]), (c.markers || []).map(m => [m.x, m.y])]);
   function draw(host, cfg) {
+    cancelAnimationFrame(host._move);
+    const old = host._cfg, sig = numbers(cfg), seen = old && host._svg && host._svg.parentNode === host && host.clientWidth > 0;
+    const go = seen && !still.matches && host._sig !== sig && alike(old, cfg);
+    host._sig = sig;
+    if (!go) { paint(host, cfg); return; }
+    const t0 = performance.now();
+    let last = t0;
+    const step = now => {
+      if (host._svg.parentNode !== host) return;   // за это время график заменили сообщением
+      const p = Math.min(1, Math.max(0, now - t0) / MOVE_MS), late = now - last > 60;
+      last = now;
+      if (p >= 1 || late) { paint(host, cfg); return; }   // слабый компьютер не успевает: сразу показываем итог
+      paint(host, between(old, cfg, 1 - (1 - p) * (1 - p)));
+      host._move = requestAnimationFrame(step);
+    };
+    host._move = requestAnimationFrame(step);
+  }
+  function paint(host, cfg) {
+    host._cfg = cfg;
     host.innerHTML = '';
     host.classList.add('chart');
     // рисуем в реальных пикселях контейнера, чтобы подписи не масштабировались
@@ -111,6 +148,7 @@ const Chart = (() => {
       const it = document.createElement('span');
       it.className = 'lg-item';
       const dot = document.createElement('b');
+      if (mk.pulse) dot.className = 'op';
       dot.style.borderColor = mk.color;
       dot.style.background = mk.hollow ? PAL.panel : mk.color;
       it.appendChild(dot);
@@ -119,7 +157,9 @@ const Chart = (() => {
     }
     host.appendChild(lg);
     // высота 'fit': занять всё место, что осталось в контейнере под легендой
-    const H = cfg.height === 'fit' ? Math.max(150, host.clientHeight - lg.offsetHeight - 2) : (cfg.height || 380);
+    // карточка уже 260 px: рисунок ужимается по ширине, поэтому высоту берём с запасом, чтобы он занял её целиком
+    const sq = Math.max(1, W / (host.clientWidth || W));
+    const H = cfg.height === 'fit' ? Math.max(150, Math.floor((host.clientHeight - lg.offsetHeight - 2) * sq)) : (cfg.height || 380);
     const small = H < 250;
     const m = { l: 58, r: hasY2 ? 54 : 18, t: small ? 8 : 12, b: small ? 40 : 46 };
     const pw = W - m.l - m.r, ph = H - m.t - m.b;
@@ -155,18 +195,58 @@ const Chart = (() => {
 
     const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img' });
     host.appendChild(svg);
+    host._svg = svg;
     const cid = 'clip' + Math.random().toString(36).slice(2);
     const defs = el('defs', {}, svg);
     el('rect', { x: m.l, y: m.t, width: pw, height: ph }, el('clipPath', { id: cid }, defs));
 
     // полосы
     const topLabels = [];   // подписи полос рисуются поверх кривых, иначе линия того же цвета съедает буквы
+    /* подпись ставится на первое место из списка, где она не выходит за рисунок и не ложится на другую подпись или точку */
+    const busy = [];
+    for (const mk of cfg.markers || []) if (mk.x != null && mk.y != null) { const X = sx(mk.x), Y = (mk.axis === 'y2' ? sz : sy)(mk.y); busy.push({ x: X - 6, y: Y - 6, w: 12, h: 12, mk }); }
+    /* точки кривых через каждые 5 пикселей: подпись опорной линии выбирает место, где кривых под ней меньше всего */
+    const trail = [], refs = [];   // refs: опорные линии, их обходит подпись рабочей точки
+    for (const s of series) {
+      const f = s.axis === 'y2' ? sz : sy;
+      let a = null;
+      for (let i = 0; i < s.x.length; i++) {
+        if (s.x[i] == null || s.y[i] == null || !isFinite(s.y[i])) { a = null; continue; }
+        const b = [sx(s.x[i]), f(s.y[i])];
+        if (!isFinite(b[0]) || !isFinite(b[1])) { a = null; continue; }
+        const n = a ? Math.min(400, Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5))) : 1;
+        for (let k = 1; k <= n; k++) trail.push(a ? [a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n] : b);
+        a = b;
+      }
+    }
+    for (const h of cfg.hlines || []) if (h.y != null && isFinite(sy(h.y))) for (let x = m.l; x <= m.l + pw; x += 5) refs.push([x, sy(h.y)]);
+    const place = (t, spots, own) => {
+      let box = null, best = null, least = Infinity;
+      for (const s of spots) {
+        for (const k in s) t.setAttribute(k, s[k]);
+        const b = t.getBBox();
+        box = { x: b.x, y: b.y + 2, w: b.width, h: b.height - 4 };
+        const inside = box.x >= m.l - 6 && box.x + box.w <= m.l + pw + 6 && box.y >= m.t - 4 && box.y + box.h <= m.t + ph + 2;
+        if (inside && !busy.some(o => !(own && o.mk === own) && box.x < o.x + o.w && box.x + box.w > o.x && box.y < o.y + o.h && box.y + box.h > o.y)) {
+          const over = own && !own.drop ? 0 : (own ? trail.concat(refs) : trail).filter(p => p[0] > box.x && p[0] < box.x + box.w && p[1] > box.y - 1 && p[1] < box.y + box.h + 1).length;
+          if (over < least) { least = over; best = s; }
+          if (!over) break;
+        }
+      }
+      if (!best && own && own.opt) { t.remove(); return; }   // необязательная подпись: свободного места нет, не рисуем
+      best = best || spots[0];
+      for (const k in best) t.setAttribute(k, best[k]);
+      const b = t.getBBox();
+      box = { x: b.x, y: b.y + 2, w: b.width, h: b.height - 4 };
+      busy.push(box);
+    };
+    const topLabel = (t, text, spots) => { t.textContent = text; topLabels.push(t); place(t, spots); };
     for (const b of cfg.bands || []) {
       const a = Math.max(x0, Math.min(x1, b.x0)), c = Math.max(x0, Math.min(x1, b.x1));
       el('rect', { x: sx(a), y: m.t, width: Math.max(0, sx(c) - sx(a)), height: ph, fill: b.color, opacity: 0.13 }, svg);
       if (b.label && sx(c) - sx(a) > 4) {
         const wide = sx(c) - sx(a) > b.label.length * 6.6;
-        const t = el('text', { x: wide ? (sx(a) + sx(c)) / 2 : sx(c) - 5, y: m.t + 13, 'text-anchor': wide ? 'middle' : 'end', class: 'band-label', fill: b.color }, svg); t.textContent = b.label; topLabels.push(t);
+        const t = el('text', { x: wide ? (sx(a) + sx(c)) / 2 : sx(c) - 5, y: m.t + 13, 'text-anchor': wide ? 'middle' : 'end', class: 'band-label', fill: b.color }, svg); topLabel(t, b.label, [{ y: m.t + 13 }, { y: m.t + 27 }, { y: m.t + ph - 7 }, { x: m.l + 6, y: m.t + 13, 'text-anchor': 'start' }, { x: m.l + pw - 6, y: m.t + 13, 'text-anchor': 'end' }]);
       }
     }
     for (const b of cfg.ybands || []) {
@@ -174,7 +254,7 @@ const Chart = (() => {
       const ya = Math.min(sy(lo), sy(hi)), hh = Math.abs(sy(hi) - sy(lo));
       if (hh < 1) continue;
       el('rect', { x: m.l, y: ya, width: pw, height: hh, fill: b.color, opacity: 0.13 }, svg);
-      if (b.label && hh >= 16) { const t = el('text', { x: m.l + 7, y: ya + 13, class: 'band-label', fill: b.color }, svg); t.textContent = b.label; topLabels.push(t); }  // в тонкой полосе подпись не помещается
+      if (b.label && hh >= 16) { const t = el('text', { x: m.l + 7, y: ya + 13, class: 'band-label', fill: b.color }, svg); topLabel(t, b.label, [{ x: m.l + 7, 'text-anchor': 'start' }, { x: m.l + pw - 6, 'text-anchor': 'end' }]); }  // в тонкой полосе подпись не помещается
     }
     // сетка и подписи
     for (const v of yt) {
@@ -186,30 +266,47 @@ const Chart = (() => {
     for (const v of xt) {
       if (v < x0 - 1e-9 || v > x1 + 1e-9) continue;
       el('line', { x1: sx(v), x2: sx(v), y1: m.t, y2: m.t + ph, class: 'grid' }, svg);
-      el('text', { x: sx(v), y: m.t + ph + 17, 'text-anchor': 'middle', class: cats ? 'tick cat' : 'tick' }, svg).textContent = cats ? cats[v] : fmt(v);
+      const t = el('text', { x: sx(v), y: m.t + ph + 17, 'text-anchor': 'middle', class: cats ? 'tick cat' : 'tick' }, svg);
+      t.textContent = cats ? cats[v] : fmt(v);
+      if (cats && xt.length > 1) {   // названия точек на узком экране сжимаются, чтобы не слипаться
+        const room = Math.abs(sx(xt[1]) - sx(xt[0])) - 6;
+        if (t.getBBox().width > room) { t.setAttribute('textLength', room); t.setAttribute('lengthAdjust', 'spacingAndGlyphs'); }
+      }
     }
     if (hasY2) for (const v of zt) {
       if (v < z0 - 1e-9 || v > z1 + 1e-9) continue;
       el('text', { x: m.l + pw + 8, y: sz(v) + 4, 'text-anchor': 'start', class: 'tick' }, svg).textContent = fmt(v);
     }
     el('rect', { x: m.l, y: m.t, width: pw, height: ph, class: 'frame' }, svg);
-    if (cfg.xLabel) el('text', { x: m.l + pw / 2, y: H - 8, 'text-anchor': 'middle', class: 'axis-label' }, svg).textContent = cfg.xLabel;
-    if (cfg.yLabel) el('text', { x: 14, y: m.t + ph / 2, 'text-anchor': 'middle', class: 'axis-label', transform: `rotate(-90 14 ${m.t + ph / 2})` }, svg).textContent = cfg.yLabel;
-    if (hasY2 && cfg.y2Label) el('text', { x: W - 10, y: m.t + ph / 2, 'text-anchor': 'middle', class: 'axis-label', transform: `rotate(90 ${W - 10} ${m.t + ph / 2})` }, svg).textContent = cfg.y2Label;
+    /* название оси целиком внутри рисунка: длинное сдвигается от края, а если длиннее самого рисунка, сжимается по длине */
+    const axisName = (text, x, y, mid, room, turn) => {
+      const t = el('text', { x, y, 'text-anchor': 'middle', class: 'axis-label' }, svg);
+      t.textContent = text;
+      const full = t.getBBox().width, len = Math.min(full, room - 6), at = Math.max(len / 2 + 3, Math.min(room - len / 2 - 3, mid));
+      if (len < full) { t.setAttribute('textLength', len); t.setAttribute('lengthAdjust', 'spacingAndGlyphs'); }
+      if (turn) { t.setAttribute('y', at); t.setAttribute('transform', `rotate(${turn} ${x} ${at})`); } else t.setAttribute('x', at);
+    };
+    if (cfg.xLabel) axisName(cfg.xLabel, m.l + pw / 2, H - 8, m.l + pw / 2, W, 0);
+    if (cfg.yLabel) axisName(cfg.yLabel, 14, 0, m.t + ph / 2, H, -90);
+    if (hasY2 && cfg.y2Label) axisName(cfg.y2Label, W - 13, 0, m.t + ph / 2, H, 90);
 
     const g = el('g', { 'clip-path': `url(#${cid})` }, svg);
     // опорные линии
     for (const h of cfg.hlines || []) {
       if (h.y == null || h.y < Math.min(y0, y1) || h.y > Math.max(y0, y1)) continue;
       el('line', { x1: m.l, x2: m.l + pw, y1: sy(h.y), y2: sy(h.y), stroke: h.color || PAL.ink3, 'stroke-dasharray': h.dash || '4 4', 'stroke-width': 1.2 }, g);
-      if (h.label) el('text', { x: m.l + pw - 6, y: sy(h.y) - 5, 'text-anchor': 'end', class: 'ref-label', fill: h.color || PAL.ink2 }, g).textContent = h.label;
+      if (h.label) topLabel(el('text', { x: m.l + pw - 6, y: sy(h.y) - 5, 'text-anchor': 'end', class: 'ref-label', fill: h.color || PAL.ink2 }, g), h.label,
+        [[m.l + pw - 6, -5, 'end'], [m.l + pw - 6, 13, 'end'], [m.l + 7, -5, 'start'], [m.l + 7, 13, 'start']].map(p => ({ x: p[0], y: sy(h.y) + p[1], 'text-anchor': p[2] })));
     }
     for (const v of cfg.vlines || []) {
       if (v.x == null || v.x < x0 || v.x > x1) continue;
       el('line', { x1: sx(v.x), x2: sx(v.x), y1: m.t, y2: m.t + ph, stroke: v.color || PAL.ink3, 'stroke-dasharray': v.dash || '4 4', 'stroke-width': 1.2 }, g);
       if (v.label) {
         const right = sx(v.x) + 8 + v.label.length * 6.3 > m.l + pw;   // подпись не помещается справа от линии: ставим слева
-        el('text', { x: sx(v.x) + (right ? -5 : 5), y: cfg.invertY ? m.t + 14 + 14 * (v.row || 0) : m.t + ph - 7 - 14 * (v.row || 0), 'text-anchor': right ? 'end' : 'start', class: 'ref-label', fill: v.color || PAL.ink2 }, g).textContent = v.label;
+        const spots = [];
+        for (const side of right ? ['end', 'start'] : ['start', 'end']) for (let r = v.row || 0; r < 6; r++)
+          spots.push({ x: sx(v.x) + (side === 'end' ? -5 : 5), y: cfg.invertY ? m.t + 14 + 14 * r : m.t + ph - 7 - 14 * r, 'text-anchor': side });
+        topLabel(el('text', { class: 'ref-label', fill: v.color || PAL.ink2 }, g), v.label, spots);
       }
     }
     // линии
@@ -234,11 +331,24 @@ const Chart = (() => {
       const f = mk.axis === 'y2' ? sz : sy;
       const cxp = sx(mk.x), cyp = f(mk.y);
       if (cxp < m.l - 1 || cxp > m.l + pw + 1 || cyp < m.t - 1 || cyp > m.t + ph + 1) continue;
-      el('circle', { cx: cxp, cy: cyp, r: mk.r || 6.5, fill: mk.hollow ? PAL.panel : mk.color, stroke: mk.hollow ? mk.color : PAL.panel, 'stroke-width': 2.2, class: mk.pulse ? 'pulse' : '' }, svg);
+      if (mk.drop) {   // от рабочей точки к осям: видно, какие дебит и давление ей соответствуют
+        el('path', { d: `M${m.l} ${cyp}H${cxp}V${m.t + ph}`, fill: 'none', stroke: mk.color, 'stroke-width': 1.2, 'stroke-dasharray': '1 5', 'stroke-linecap': 'round', opacity: 0.55 }, svg);
+      }
+      if (mk.pulse) {   // рабочая точка: мишень с мягким ореолом, без анимации
+        el('circle', { cx: cxp, cy: cyp, r: 12, fill: mk.color, opacity: 0.13 }, svg);
+        el('circle', { cx: cxp, cy: cyp, r: 6.8, fill: PAL.panel, stroke: mk.color, 'stroke-width': 2.4 }, svg);
+        el('circle', { cx: cxp, cy: cyp, r: 2.9, fill: mk.color }, svg);
+      } else el('circle', { cx: cxp, cy: cyp, r: mk.r || 6.5, fill: mk.hollow ? PAL.panel : mk.color, stroke: mk.hollow ? mk.color : PAL.panel, 'stroke-width': 2.2 }, svg);
       if (mk.note) {
         const anchor = cxp > m.l + pw - 44 ? 'end' : cxp < m.l + 44 ? 'start' : 'middle';
         const below = cyp - 14 < m.t + 10;
-        el('text', { x: cxp + (anchor === 'end' ? 4 : anchor === 'start' ? -4 : 0), y: cyp + (below ? 20 : -11), 'text-anchor': anchor, class: 'mk-note', fill: mk.noteColor || mk.color }, svg).textContent = mk.note;
+        const dx = anchor === 'end' ? 4 : anchor === 'start' ? -4 : 0;
+        const up = { x: cxp + dx, y: cyp - 11, 'text-anchor': anchor }, down = { x: cxp + dx, y: cyp + 20, 'text-anchor': anchor };
+        const t = el('text', { class: 'mk-note', fill: mk.noteColor || mk.color }, svg);
+        t.textContent = mk.note;
+        const free = !mk.drop ? [] : [[14, -11, 'start'], [-14, -11, 'end'], [14, 23, 'start'], [-14, 23, 'end'], [14, -28, 'start'], [-14, -28, 'end'], [14, 40, 'start'], [-14, 40, 'end']].map(p => ({ x: cxp + p[0], y: cyp + p[1], 'text-anchor': p[2] }));
+        if (mk.pulse && !mk.drop) { up.y -= 4; down.y += 4; }   // ореол шире точки
+        place(t, [...free, ...(below ? [down, up] : [up, down]), { x: cxp + 11, y: cyp + 5, 'text-anchor': 'start' }, { x: cxp - 11, y: cyp + 5, 'text-anchor': 'end' }], mk);
       }
     }
 
@@ -370,7 +480,10 @@ const Chart = (() => {
   function tornado(host, rows, base, opts = {}) {
     host.innerHTML = '';
     host.classList.add('chart');
-    const rowH = 34, W = Math.max(420, Math.round(host.clientWidth || 760)), m = { l: Math.min(230, W * 0.34), r: 70, t: 30, b: 40 };
+    const W = Math.max(420, Math.round(host.clientWidth || 760)), m = { l: Math.min(230, W * 0.34), r: 70, t: 30, b: 40 };
+    // высота 'fit': строки делят всю карточку
+    const room = opts.height === 'fit' ? (host.clientHeight - (opts.reserve || 0) - 2) * W / (host.clientWidth || W) - m.t - m.b : 0;
+    const rowH = Math.max(34, room / Math.max(1, rows.length));
     const H = m.t + m.b + rowH * Math.max(1, rows.length);
     const pw = W - m.l - m.r;
     const vals = [base];
@@ -378,7 +491,8 @@ const Chart = (() => {
     let lo = Math.min(...vals), hi = Math.max(...vals);
     const pad = (hi - lo) * 0.08 || 1;
     lo = Math.max(0, lo - pad); hi = hi + pad;
-    const sx = v => m.l + (v - lo) / (hi - lo) * pw;
+    const gap = lo === 0 ? 34 : 0;   // столбик от нуля: слева нужно место под «стоп»
+    const sx = v => m.l + gap + (v - lo) / (hi - lo) * (pw - gap);
     const svg = el('svg', { viewBox: `0 0 ${W} ${H}` });
     host.appendChild(svg);
     for (const v of ticks(lo, hi, 7)) {
@@ -387,7 +501,7 @@ const Chart = (() => {
     }
     el('text', { x: m.l + pw / 2, y: H - 6, 'text-anchor': 'middle', class: 'axis-label' }, svg).textContent = opts.xLabel || '';
     rows.forEach((r, i) => {
-      const y = m.t + i * rowH + 6, h = rowH - 12;
+      const h = Math.min(rowH - 12, 22 + (rowH - 34) * 0.4), y = m.t + i * rowH + (rowH - h) / 2;
       const t = el('text', { x: m.l - 12, y: y + h / 2 - 1, 'text-anchor': 'end', class: 'tor-name' }, svg);
       t.textContent = r.name;
       el('text', { x: m.l - 12, y: y + h / 2 + 12, 'text-anchor': 'end', class: 'tor-range' }, svg).textContent =
@@ -405,9 +519,100 @@ const Chart = (() => {
     el('text', { x: sx(base), y: m.t - 11, 'text-anchor': 'middle', class: 'tor-base' }, svg).textContent = 'база: ' + fmt(base);
   }
 
+  /* Поток в скважине: пузыри на схеме, по режимам течения. Размер пузырей условный, но скорость движения и доля газа берутся
+     из профиля: где газа больше, пузыри крупнее, где поток быстрее, они бегут быстрее. Положение каждого пузыря зависит только от
+     накопленной фазы, поэтому при перерисовке схемы (тянут ползунок) картинка не прыгает. */
+  const Flow = (() => {
+    const hash = i => { const s = Math.sin(i * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+    const phase = {};
+    let jobs = [], raf = 0, last = 0, on = true, clock = 0;
+    const GASCORE = { an105: 1, an101: 1 };
+
+    /* o: { key, cx, w, y0, y1 (верх и низ в пикселях), yOf(h), hOf(y), prof: { h, v, a }, segs, edges (границы режимов, пиксели) } */
+    function section(svg, o) {
+      const len = o.y1 - o.y0;
+      if (!(len > 12) || !o.segs.length) return null;
+      const N = 140, tab = [];
+      let T = 0;
+      for (let i = 0; i <= N; i++) {
+        const y = o.y1 - len * i / N, h = Math.max(o.prof.h[0], Math.min(o.prof.h[o.prof.h.length - 1], o.hOf(y)));
+        const vm = interp(o.prof.h, o.prof.v, h) || 0, a = interp(o.prof.h, o.prof.a, h) || 0;
+        const v = Math.max(9, Math.min(110, 26 * Math.sqrt(vm)));   // пикселей в секунду
+        if (i) T += len / N / ((v + tab[i - 1].v) / 2);
+        const sg = o.segs.find(s => h <= s.h1) || o.segs[o.segs.length - 1];
+        tab.push({ y, v, a, t: T, code: sg.code });
+      }
+      const at = f => {
+        const t = f * T;
+        let lo = 0, hi = N;
+        while (hi - lo > 1) { const m = (lo + hi) >> 1; if (tab[m].t <= t) lo = m; else hi = m; }
+        const A = tab[lo], B = tab[hi], k = (t - A.t) / (B.t - A.t || 1), y = A.y + (B.y - A.y) * k;
+        const near = o.edges.length ? Math.min(...o.edges.map(q => Math.abs(q - y))) : 1e9;
+        return { y, v: A.v, a: A.a, code: k < .5 ? A.code : B.code, edge: Math.min(1, near / 16) };
+      };
+      const id = 'flow-' + o.key, g = el('g', { 'clip-path': `url(#${id})` }, svg);
+      el('rect', { x: o.cx - o.w / 2, y: o.y0, width: o.w, height: len }, el('clipPath', { id }, g));
+      el('rect', { x: o.cx - o.w / 2, y: o.y0, width: o.w, height: len, fill: PAL.flow }, g);
+      const cores = o.segs.filter(s => GASCORE[s.code]).map(s => ({ a: s === o.segs[0] ? o.y0 - 4 : o.yOf(s.h0), b: Math.min(o.y1, o.yOf(s.h1)), p: el('path', { fill: PAL.panel, stroke: PAL.flowEdge, 'stroke-width': .8 }, g) }));
+      const nb = Math.min(100, Math.round(len * o.w / 190)), ns = Math.max(4, Math.round(len / 46));
+      const dots = Array.from({ length: nb }, () => el('circle', { r: 0 }, g));
+      const slugs = Array.from({ length: ns }, () => el('path', { 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, g));
+      const f = v => v.toFixed(1);
+      return dt => {
+        const ph = phase[o.key] = ((phase[o.key] || 0) + dt / T) % 1;
+        for (const c of cores) {   // кольцевой: газ в центре, плёнка жидкости по стенке
+          const k = o.w * .34, L = [], Rr = [];
+          for (let y = c.a; y <= c.b; y += 5) {
+            const e = k + 1.5 * Math.sin(y / 9 + clock * 7) + .8 * Math.sin(y / 4.3 + clock * 11);
+            L.push(`${f(o.cx - e)} ${f(y)}`); Rr.unshift(`${f(o.cx + e)} ${f(y)}`);
+          }
+          c.p.setAttribute('d', L.length > 1 ? `M${L.concat(Rr).join('L')}Z` : '');
+        }
+        dots.forEach((d, i) => {
+          const q = at((hash(i) + ph) % 1), z = hash(i + 700);
+          const core = GASCORE[q.code], dens = q.code === 'liq' ? 0 : q.code === 'an104' ? 1 : q.code === 'an103' ? .5 : core ? .45 : .3 + 1.5 * q.a;
+          if (hash(i + 900) > dens || !dens) { d.setAttribute('r', 0); return; }
+          const r = core ? .8 + .7 * z : q.code === 'an104' ? .9 + .5 * z : q.code === 'an103' ? 1 + 1.1 * z : 1 + 3.4 * Math.sqrt(q.a) * (.45 + .75 * z);
+          const x = o.cx + (hash(i + 400) * 2 - 1) * ((core ? o.w * .3 : o.w / 2) - r - 2) + Math.sin(q.y / 13 + i) * .9;
+          d.setAttribute('cx', f(x)); d.setAttribute('cy', f(q.y)); d.setAttribute('r', f(r));
+          d.setAttribute('fill', core ? PAL.flowEdge : PAL.panel); d.setAttribute('stroke', core ? 'none' : PAL.flowEdge); d.setAttribute('stroke-width', .7);
+        });
+        slugs.forEach((s, j) => {
+          const q = at((j / ns + ph) % 1);
+          if (q.code === 'an103') {   // пробковый: крупный газовый снаряд, между снарядами жидкость с мелкими пузырями
+            const gap = q.v * T / ns, L = Math.max(9, Math.min(gap - 9, gap * q.a * 1.15)) * (.35 + .65 * q.edge), R = o.w * .35 * (.45 + .55 * q.edge);
+            const n = Math.min(R * 1.5, L * .8), t = q.y - L / 2, x = o.cx, k = Math.min(3, L * .2);
+            s.setAttribute('d', `M${f(x - R)} ${f(t + n)}C${f(x - R)} ${f(t + n * .35)} ${f(x - R * .55)} ${f(t)} ${f(x)} ${f(t)}S${f(x + R)} ${f(t + n * .35)} ${f(x + R)} ${f(t + n)}V${f(t + L - k)}Q${f(x + R)} ${f(t + L)} ${f(x + R - k)} ${f(t + L)}H${f(x - R + k)}Q${f(x - R)} ${f(t + L)} ${f(x - R)} ${f(t + L - k)}Z`);
+            s.setAttribute('fill', PAL.panel); s.setAttribute('stroke', PAL.flowEdge); s.setAttribute('stroke-width', 1); s.setAttribute('opacity', 1);
+          } else if (q.code === 'liq') {   // свободного газа нет: только стрелки, куда и как быстро течёт жидкость
+            s.setAttribute('d', `M${f(o.cx - 4.5)} ${f(q.y + 2.5)}l4.5 -5l4.5 5`);
+            s.setAttribute('fill', 'none'); s.setAttribute('stroke', PAL.flowEdge); s.setAttribute('stroke-width', 1.6); s.setAttribute('opacity', (q.edge * .8).toFixed(2));
+          } else s.setAttribute('d', '');
+        });
+      };
+    }
+    function tick(now) {
+      raf = 0;
+      jobs = jobs.filter(j => j.svg.isConnected);
+      if (!jobs.length || !on) { last = 0; return; }
+      if (!jobs.some(j => j.svg.getClientRects().length)) { last = 0; setTimeout(kick, 600); return; }   // вкладка закрыта: не тратим процессор
+      const dt = last ? Math.min(.05, (now - last) / 1000) : 0;
+      last = now; clock += dt;
+      for (const j of jobs) j.step(dt);
+      kick();
+    }
+    function kick() { if (on && jobs.length && !raf) raf = requestAnimationFrame(tick); }
+    return {
+      reset(host) { jobs = jobs.filter(j => !host.contains(j.svg)); },
+      add(svg, o) { const step = section(svg, o); if (step) { step(0); jobs.push({ svg, step }); kick(); } },
+      run(v) { on = v; last = 0; kick(); },
+    };
+  })();
+
   /* Схема конструкции скважины. Глубины в масштабе, поперечные размеры и длина насоса условные.
-     d: { lift, h_perf, h_pump, d_tub, d_cas, working, h_dyn, gasSep, labels: [{h|above, at: 'cas'|'tub', title, lines, color}], height } */
+     d: { lift, h_perf, h_pump, d_tub, d_cas, working, h_dyn, gasSep, flow: { segs, h, v, a, nt }, labels: [{h|above, at: 'cas'|'tub', title, lines, color}], height } */
   function well(host, d) {
+    Flow.reset(host);
     host.innerHTML = '';
     host.classList.add('chart');
     const W = Math.max(380, Math.round(host.clientWidth || 460));
@@ -418,8 +623,9 @@ const Chart = (() => {
     const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img' });
     host.appendChild(svg);
     const INK = PAL.ink, STEEL = PAL.ink2;
-    const casW = Math.max(62, Math.min(88, d.d_cas * 0.5));
-    const tubW = Math.max(20, Math.min(casW - 30, d.d_tub * 0.4));
+    const kw = Math.max(1, Math.min(1.9, W / 400));   // в широкой карточке ствол рисуем шире, чтобы схема не терялась в пустоте
+    const casW = Math.max(62, Math.min(88, d.d_cas * 0.5)) * kw;
+    const tubW = Math.max(24, Math.min(casW / kw - 30, d.d_tub * 0.5)) * kw;
     const cx = m.l + 20 + casW / 2, xr = cx + casW / 2, xlab = xr + 36;
     const esp = d.lift === 'esp';
     const hTub = esp ? d.h_pump : d.h_perf * 0.985;
@@ -447,6 +653,22 @@ const Chart = (() => {
     if (esp && d.working && d.h_dyn != null) {
       for (const [a, b] of [[cx - casW / 2 + 2, cx - tubW / 2 - 1], [cx + tubW / 2 + 1, xr - 2]]) el('line', { x1: a, x2: b, y1: yLiq, y2: yLiq, stroke: PAL.ipr, 'stroke-width': 2 }, svg);
     }
+    // режимы течения: цветная полоса слева от ствола и границы
+    const fl = d.flow, segs = fl ? fl.segs : [];
+    segs.forEach((s, i) => {
+      el('rect', { x: m.l + 5, y: y(s.h0) + (i ? 1 : 0), width: 6, height: Math.max(1, y(s.h1) - y(s.h0) - (i ? 1 : 0)), fill: s.color, rx: 1.5 }, svg);
+      if (i) el('line', { x1: m.l + 5, x2: cx - (esp && s.h0 >= d.h_pump ? casW : tubW) / 2, y1: y(s.h0), y2: y(s.h0), stroke: PAL.ink3, 'stroke-width': 1, 'stroke-dasharray': '2 3' }, svg);
+    });
+    const part = (key, a, b, w, y0, y1, n0, n1) => {   // участок трубы между глубинами a и b
+      const ss = segs.filter(s => s.h1 > a + 1e-6 && s.h0 < b - 1e-6);
+      Flow.add(svg, { key, cx, w, y0, y1, yOf: y, hOf: q => Math.max(0, (q - m.t) / ph * hmax), segs: ss, edges: ss.slice(1).map(s => y(s.h0)),
+        prof: { h: fl.h.slice(n0, n1), v: fl.v.slice(n0, n1), a: fl.a.slice(n0, n1) } });
+      for (const s of ss) {
+        const top = Math.max(y0, y(s.h0)), r = el('rect', { x: m.l + 3, y: top, width: cx + w / 2 - m.l - 3, height: Math.max(0, Math.min(y1, y(s.h1)) - top), fill: 'transparent' }, svg);
+        el('title', {}, r).textContent = s.tip;
+      }
+    };
+    if (fl && esp) part('cas', d.h_pump, d.h_perf, casW - 3, y(d.h_pump), yb - 2, fl.nt, fl.h.length);   // под насосом поток идёт по колонне
     // перфорация и приток
     for (const k of [-1, 0, 1]) for (const sgn of [-1, 1]) {
       const xw = cx + sgn * casW / 2;
@@ -460,6 +682,7 @@ const Chart = (() => {
     const yTub = y(hTub);
     el('rect', { x: cx - tubW / 2, y: y0 - 34, width: tubW, height: yTub - y0 + 34, fill: PAL.panel, stroke: INK, 'stroke-width': 2 }, svg);
     if (!esp) el('line', { x1: cx - tubW / 2 + 1, x2: cx + tubW / 2 - 1, y1: yTub, y2: yTub, stroke: PAL.panel, 'stroke-width': 3 }, svg);
+    if (fl) part('tub', 0, esp ? d.h_pump : d.h_perf, tubW - 2, y0 - 33, yTub - (esp ? 1 : 0), 0, esp ? fl.nt : fl.h.length);
     // УЭЦН: насос, газосепаратор, приём, гидрозащита, двигатель
     let yMotorTop = null;
     if (esp) {
@@ -481,8 +704,6 @@ const Chart = (() => {
         yy += hh;
       }
     }
-    // поток в НКТ
-    if (d.working) el('line', { x1: cx, x2: cx, y1: yTub - 3, y2: y0 - 30, stroke: PAL.vlp, class: 'well-flow' }, svg);
     // устьевая арматура
     el('rect', { x: cx - casW / 2 - 5, y: y0 - 7, width: casW + 10, height: 7, fill: STEEL, rx: 1.5 }, svg);
     el('rect', { x: cx - tubW / 2 - 5, y: y0 - 41, width: tubW + 10, height: 8, fill: INK, rx: 2 }, svg);
@@ -513,5 +734,5 @@ const Chart = (() => {
     }
   }
 
-  return { draw, tornado, well, regimeMap, fmt, interp };
+  return { draw, tornado, well, regimeMap, fmt, interp, flowRun: Flow.run };
 })();

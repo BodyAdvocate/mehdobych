@@ -11,6 +11,8 @@ const OIL = PAL.oil, WAT = PAL.water, GASC = PAL.gas;
 
 let META = null;
 const state = {
+  all: false, // панель: false показывает одну группу, выбранную плиткой, true показывает все подряд
+  grp: {},    // вкладка -> ключ выбранной группы
   fold: {},   // свёрнутые группы панели параметров: ключ группы -> true/false, без записи действует правило по умолчанию
   tab: 'natural',
   wellMode: 'natural',
@@ -22,6 +24,7 @@ const state = {
   zoom: {},     // вкладка -> номер графика, развёрнутого на всю область (нет записи: плитка)
   anTab: 'prof',   // вкладка «Разбор режима»: какой вид открывался последним ('prof' по глубине, 'sens' чувствительность)
   side: true,   // левая панель параметров: показана или свёрнута в узкую полосу
+  anim: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,   // движение потока на схеме скважины
   notes: true,  // правая колонка «Что происходит» и «Что попробовать»: показана или свёрнута в узкую полосу
   pvtComp: 0,   // вид «Кривые»: 0 = пластовый флюид, 1 = состав после сепарации на приёме ЭЦН
   pvtV: 'curves',
@@ -52,8 +55,49 @@ const liftOf = () => state.tab === 'sens' ? state.sens.mode : (state.tab === 'we
 /* ---------- раскладка под размер окна ----------
    wide: всё на одном экране, пояснения справа; mid: графики на экран, пояснения ниже; flow: обычная прокрутка */
 let MODE = 'wide';
+/* Стенд свёрстан под окно около 1850 x 940. На большем экране весь интерфейс пропорционально увеличивается:
+   подписи остаются читаемыми, а карточки не растягиваются вокруг пустоты */
+function uiScale() {
+  const k = Math.min(window.innerWidth / 1850, window.innerHeight / 940);
+  return k < 1.05 ? 1 : Math.min(2.4, Math.floor(k * 100) / 100);
+}
+/* карточки без графика (цепочки, балансы, сравнения) растут по содержимому: строке сетки даётся столько, сколько нужно,
+   остаток получает соседняя, а если его мало, вкладка прокручивается целиком. NEED: нужная высота строк */
+const NEED = {};
+const needSig = () => [window.innerWidth, window.innerHeight, document.body.className, state.wellMode, state.res.choke && state.res.choke.lift].join('|');
+function rowPlan(page, ch, total) {
+  ch.style.gridTemplateRows = '';
+  if (!ch.classList.contains('c-pvt') || ch.classList.contains('one') || page.classList.contains('zoomed') || MODE === 'flow') return;
+  const sig = needSig(), n = NEED[page.id];
+  if (!n || n.sig !== sig) { NEED[page.id] = { sig, rows: [] }; return; }
+  if (!n.rows.length) return;
+  const two = !total, count = two ? getComputedStyle(ch).gridTemplateRows.split(' ').length : 2, base = two ? 340 : (total - 12) / 2;
+  const free = two ? 0 : total - 12 - n.rows.reduce((a, b) => a + (b || 0), 0);
+  const rows = Array.from({ length: count }, (_, i) => n.rows[i] || (two ? base : Math.max(Math.min(320, base), free)));
+  ch.style.height = two ? '' : rows[0] + rows[1] + 12 + 'px';
+  ch.style.gridTemplateRows = rows.map(v => v + 'px').join(' ');
+}
+/* true, если какой-то карточке не хватило высоты: тогда вкладка рисуется ещё раз с новой сеткой */
+function growRows(tab) {
+  const page = $('#page-' + tab), ch = page && $('.charts.c-pvt:not(.hidden)', page), n = NEED['page-' + tab];
+  if (!ch || !n || n.sig !== needSig() || ch.classList.contains('one') || page.classList.contains('zoomed') || MODE === 'flow') return false;
+  const hs = getComputedStyle(ch).gridTemplateRows.split(' ').map(parseFloat);
+  let more = false;
+  for (const b of $$('.bal', ch)) {
+    const over = b.scrollHeight - b.clientHeight;
+    if (over < 2 || !b.clientHeight) continue;
+    const top = b.closest('.card').offsetTop - ch.firstElementChild.offsetTop;
+    let i = 0, y = 0;
+    while (i < hs.length - 1 && y + hs[i] / 2 < top) y += hs[i++] + 12;
+    const want = Math.ceil(hs[i] + over);
+    if (!(n.rows[i] >= want)) { n.rows[i] = want; more = true; }
+  }
+  return more;
+}
 function layoutMode() {
-  const w = window.innerWidth, h = window.innerHeight;
+  const K = uiScale(), w = window.innerWidth / K, h = window.innerHeight / K;
+  document.body.style.zoom = K === 1 ? '' : K;
+  document.body.classList.toggle('m-xl', w >= 2200);   // сверхширокий монитор: боковые колонки шире
   MODE = (w < 1100 || h < 600) ? 'flow' : (w < 1580 ? 'mid' : 'wide');
   document.body.classList.toggle('m-flow', MODE === 'flow');
   document.body.classList.toggle('m-mid', MODE === 'mid');
@@ -62,19 +106,23 @@ function layoutMode() {
   const esp3 = MODE === 'wide' && main.clientWidth >= 1500;
   document.body.classList.toggle('esp-3', esp3);
   document.body.classList.toggle('esp-2', MODE !== 'flow' && !esp3);
+  document.body.classList.toggle('two', MODE === 'mid' && main.offsetWidth < 900);   // три колонки уже не помещаются
   for (const page of $$('.tab-page.fit')) {
     const ch = $('.charts', page), k = $('.kpis', page);
     const st = $('.strip', page);
     const avail = Math.max(430, main.clientHeight - (k ? k.offsetHeight + 12 : 0) - (st ? st.offsetHeight + 12 : 0));
     if (page.id === 'page-esp') {
       ch.style.height = '';
-      page.style.setProperty('--esp-row', Math.floor((avail - 12) / 2) + 'px');
+      page.style.setProperty('--esp-row', Math.max(300, Math.floor((avail - 12) / 2)) + 'px');
       page.style.setProperty('--esp-avail', avail + 'px');
       page.style.setProperty('--esp-kpi', (k ? k.offsetHeight : 60) + 'px');
     } else {
       // на вкладке анализа ЭЦН графикам с двумя осями и легендой нужна высота: на низком экране даём прокрутку
-      const need = page.classList.contains('zoomed') ? 0 : (page.id === 'page-bench' || page.id === 'page-sep' || page.id === 'page-motor' || page.id === 'page-choke' || page.id === 'page-ann' || page.id === 'page-temp') ? 720 : 0;
-      ch.style.height = (MODE === 'mid' || (MODE === 'wide' && avail < need)) ? Math.max(avail, need) + 'px' : '';
+      const need = page.classList.contains('zoomed') ? 0 : (page.id === 'page-bench' || page.id === 'page-sep' || page.id === 'page-motor' || page.id === 'page-choke' || page.id === 'page-ann' || page.id === 'page-temp') ? 690
+        : (page.id === 'page-pvt' || (page.id === 'page-prof' && state.profV === 'all')) ? 630 : 0;
+      const two = document.body.classList.contains('two') && ch.classList.contains('c-pvt') && !ch.classList.contains('one') && !page.classList.contains('zoomed');
+      ch.style.height = !two && (MODE === 'mid' || (MODE === 'wide' && avail < need)) ? Math.max(avail, need) + 'px' : '';
+      rowPlan(page, ch, two ? 0 : Math.max(avail, need));
     }
   }
 }
@@ -99,44 +147,44 @@ function setStatus(kind, text) {
 /* ---------- панель параметров ---------- */
 const MOT = PAL.motor, CHK = PAL.plum, ANN = PAL.ann, TLIN = PAL.tLin, TCALC = PAL.bad;
 const AM = [PAL.mid, ANN, PAL.tLin];  // цвета трёх моделей затруба
-const GROUPS = [
-  { name: 'Насос', color: C.pump, items: ['sel:pump_id', 'stages', 'freq'], only: 'bench' },
-  { name: 'Модель насоса', color: C.eff, items: ['sel:gas_model', 'sel:gas_sbs', 'sel:visc_corr'], only: 'bench',
+const GROUPS = [   // tile и sub: плитка группы, её название и что внутри
+  { name: 'Насос', tile: 'Насос', sub: 'ступени, частота', color: C.pump, items: ['sel:pump_id', 'stages', 'freq'], only: 'bench' },
+  { name: 'Модель насоса', tile: 'Газ и вязкость', sub: 'поправки к насосу', color: C.eff, items: ['sel:gas_model', 'sel:gas_sbs', 'sel:visc_corr'], only: 'bench',
     note: 'Эти настройки действуют и на вкладке «Насос (ЭЦН)».' },
-  { name: 'Условия на приёме', color: C.vlp, items: ['auto:b_pint', 'auto:b_tint', 'auto:b_q', 'auto:b_sep'], only: 'bench',
+  { name: 'Условия на приёме', tile: 'На приёме', sub: 'давление, дебит', color: C.vlp, items: ['auto:b_pint', 'auto:b_tint', 'auto:b_q', 'auto:b_sep'], only: 'bench',
     note: 'Метка под названием переключает: взять из скважины или задать своё.' },
-  { name: 'Приём насоса', color: C.pump, items: ['sel:pump_id', 'sel:d_cas', 'sel:gas_sep', 'freq'], only: 'sep' },
-  { name: 'Модель сепарации', color: C.eff, items: ['sel:nat_model', 'auto:k_nat_man', 'auto:k_gs_man'], only: 'sep',
+  { name: 'Приём насоса', tile: 'Насос и колонна', sub: 'размер, сепаратор', color: C.pump, items: ['sel:pump_id', 'sel:d_cas', 'sel:gas_sep', 'freq'], only: 'sep' },
+  { name: 'Модель сепарации', tile: 'Сепарация', sub: 'модель, доля газа', color: C.eff, items: ['sel:nat_model', 'auto:k_nat_man', 'auto:k_gs_man'], only: 'sep',
     note: 'Действует во всём стенде. Метка под коэффициентом переключает: считать по модели или задать своё.' },
-  { name: 'Условия на приёме', color: C.vlp, items: ['auto:b_pint', 'auto:b_tint', 'auto:b_q'], only: 'sep',
+  { name: 'Условия на приёме', tile: 'На приёме', sub: 'давление, дебит', color: C.vlp, items: ['auto:b_pint', 'auto:b_tint', 'auto:b_q'], only: 'sep',
     note: 'Метка под названием переключает: взять из скважины или задать своё.' },
-  { name: 'Двигатель', color: MOT, items: ['auto:motor_p', 'auto:motor_u'], only: 'motor',
+  { name: 'Двигатель', tile: 'Двигатель', sub: 'кВт и вольты', color: MOT, items: ['auto:motor_p', 'auto:motor_u'], only: 'motor',
     note: 'Метка под названием переключает: подобрать автоматически или задать своё.' },
-  { name: 'Питание и кабель', color: C.ipr, items: ['freq', 'auto:u_surf', 'sel:cable_s', 'h_pump'], only: 'motor',
+  { name: 'Питание и кабель', tile: 'Питание', sub: 'частота, кабель', color: C.ipr, items: ['freq', 'auto:u_surf', 'sel:cable_s', 'h_pump'], only: 'motor',
     note: 'Длина кабеля равна глубине спуска насоса.' },
-  { name: 'Насос и режим', color: C.pump, items: ['sel:pump_id', 'stages', 'auto:b_pint', 'auto:b_q'], only: 'motor',
+  { name: 'Насос и режим', tile: 'Насос', sub: 'типоразмер, дебит', color: C.pump, items: ['sel:pump_id', 'stages', 'auto:b_pint', 'auto:b_q'], only: 'motor',
     note: 'Мощность на валу берётся из «Анализа ЭЦН» при этих условиях.' },
-  { name: 'Штуцер', color: CHK, items: ['auto:choke_d', 'p_line'], only: 'choke',
+  { name: 'Штуцер', tile: 'Штуцер', sub: 'диаметр, линия', color: CHK, items: ['auto:choke_d', 'p_line'], only: 'choke',
     note: 'Метка под диаметром ставит и убирает штуцер. Со штуцером давление на устье не задаётся, а считается от линейного.' },
-  { name: 'Затруб', color: ANN, items: ['sel:ann_model', 'p_cas', 'h_pump'], only: 'ann',
+  { name: 'Затруб', tile: 'Затруб', sub: 'модель, давление', color: ANN, items: ['sel:ann_model', 'p_cas', 'h_pump'], only: 'ann',
     note: 'Модель действует на весь стенд: уровень и погружение на вкладках с насосом. На дебит она не влияет.' },
-  { name: 'Колонна и приём', color: C.pump, items: ['sel:d_cas', 'sel:d_tub', 'sel:gas_sep', 'sel:nat_model'], only: 'ann',
+  { name: 'Колонна и приём', tile: 'Трубы', sub: 'колонна, НКТ, газ', color: C.pump, items: ['sel:d_cas', 'sel:d_tub', 'sel:gas_sep', 'sel:nat_model'], only: 'ann',
     note: 'От сепарации зависит, сколько газа уходит в затруб.' },
-  { name: 'Условия на приёме', color: C.vlp, items: ['auto:b_pint', 'auto:b_q'], only: 'ann',
+  { name: 'Условия на приёме', tile: 'На приёме', sub: 'давление, дебит', color: C.vlp, items: ['auto:b_pint', 'auto:b_q'], only: 'ann',
     note: 'Метка под названием переключает: взять из скважины или задать своё.' },
-  { name: 'Температура потока', color: TCALC, items: ['sel:t_model', 't_amb', 't_days'], only: 'temp',
+  { name: 'Теплообмен с породой', tile: 'Теплообмен', sub: 'модель, порода', color: TCALC, items: ['sel:t_model', 't_amb', 't_days'], only: 'temp',
     note: 'Модель действует на весь стенд. Порода у поверхности и время работы нужны только расчётной модели.' },
-  { name: 'Пласт и устье', color: TLIN, items: ['t_res', 't_wh'], only: 'temp',
+  { name: 'Температура пласта и устья', tile: 'Температура', sub: 'в пласте и на устье', color: TLIN, items: ['t_res', 't_wh'], only: 'temp',
     note: 'Температура на устье задаётся только в линейной модели.' },
-  { name: 'Пласт', color: C.ipr, items: ['p_res', 'pi'], hide: 'pvt bench sep motor' },
-  { name: 'Флюид', color: PAL.ink3, items: ['fw', 'rsb', 'rho_oil', 'link:pvt'], hide: 'pvt' },
-  { name: 'Нефть, газ, вода', color: OIL, items: ['rho_oil', 'gamma_gas', 'rho_wat', 'rsb', 'sel:pvt_corr'], only: 'pvt' },
-  { name: 'Калибровка по лаборатории', color: C.eff, items: ['auto:pb', 'auto:bob', 'auto:muob'], only: 'pvt',
+  { name: 'Пласт', tile: 'Пласт', sub: 'давление, приток', color: C.ipr, items: ['p_res', 'pi'], hide: 'pvt bench sep motor' },
+  { name: 'Флюид', tile: 'Флюид', sub: 'вода, газ, нефть', color: PAL.ink3, items: ['fw', 'rsb', 'rho_oil', 'link:pvt'], hide: 'pvt' },
+  { name: 'PVT-модель', tile: 'PVT-модель', sub: 'нефть, газ, вода', color: OIL, items: ['rho_oil', 'gamma_gas', 'rho_wat', 'rsb', 'sel:pvt_corr'], only: 'pvt' },
+  { name: 'Калибровка PVT по лаборатории', tile: 'Калибровка PVT', sub: 'по анализам нефти', color: C.eff, items: ['auto:pb', 'auto:bob', 'auto:muob'], only: 'pvt',
     note: 'Метка под названием переключает: расчётное значение или своё.' },
-  { name: 'Поток', color: C.vlp, items: ['fw', 'auto:rp'], only: 'pvt' },
-  { name: 'Условия', color: C.ipr, items: ['p_res', 't_res', 't_wh'], only: 'pvt' },
-  { name: 'Скважина', color: C.vlp, items: ['h_perf', 'p_wh', 'link:choke', 'sel:d_tub', 'sel:d_cas', 'sel:corr'], hide: 'pvt bench sep motor ann' },
-  { name: 'ЭЦН', color: C.pump, esp: true, items: ['sel:pump_id', 'stages', 'freq', 'h_pump', 'sel:gas_sep', 'p_cas', 'link:ann', 'link:sep', 'link:bench'] },
+  { name: 'Поток', tile: 'Поток', sub: 'обводнённость, ГФ', color: C.vlp, items: ['fw', 'auto:rp'], only: 'pvt' },
+  { name: 'Условия', tile: 'Условия', sub: 'пласт и устье', color: C.ipr, items: ['p_res', 't_res', 't_wh'], only: 'pvt' },
+  { name: 'Скважина', tile: 'Ствол и трубы', sub: 'глубина, НКТ, устье', color: C.vlp, items: ['h_perf', 'p_wh', 'link:choke', 'sel:d_tub', 'sel:d_cas', 'sel:corr'], hide: 'pvt bench sep motor ann' },
+  { name: 'ЭЦН', tile: 'Насос ЭЦН', sub: 'ступени, частота', color: C.pump, esp: true, items: ['sel:pump_id', 'stages', 'freq', 'h_pump', 'sel:gas_sep', 'p_cas', 'link:ann', 'link:sep', 'link:bench'] },
 ];
 const SELECTS = {
   d_tub: { label: 'Насосно-компрессорные трубы', opts: () => META.tubing.map(t => [t.d, t.name]), num: true },
@@ -175,6 +223,7 @@ const AUTO = {
 const effective = key => { const a = AUTO[key], src = a && (a.res ? (state.res[a.res] && state.res[a.res].cond) : a.bench ? state.bench : state.fluid); return src ? src[a.eff] : null; };
 const isManual = (key, v) => AUTO[key].neg ? v >= 0 : v > 0;
 
+const BACK = '<button type="button" class="back"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 2.8 6.2 6 9.4M3 6.2h6.2a3.6 3.6 0 0 1 0 7.2H6.4"/></svg></button>';
 function buildControls() {
   const host = $('#controls');
   host.innerHTML = '';
@@ -186,6 +235,7 @@ function buildControls() {
     if (g.only) box.dataset.only = g.only;
     if (g.hide) box.dataset.hide = g.hide;
     box.dataset.fold = g.name + '|' + (g.only || '');
+    box.dataset.gi = gi;
     box.innerHTML = `<h3><button type="button" class="fold" aria-expanded="true" title="Свернуть или развернуть группу"><i style="background:${g.color}"></i><span class="fold-name">${g.name}</span><span class="fold-sum"></span><span class="fold-ic" aria-hidden="true"></span></button></h3>` + (g.note ? `<p class="group-note">${g.note}</p>` : '');
     $('.fold', box).addEventListener('click', () => { state.fold[box.dataset.fold] = !box.classList.contains('folded'); save(); syncControls(); });
     for (const it of g.items) {
@@ -199,7 +249,7 @@ function buildControls() {
       } else if (it.startsWith('sel:')) {
         const key = it.slice(4), sl = SELECTS[key], id = `c-${gi}-${key}`;
         row.dataset.key = key;
-        row.innerHTML = `<div class="ctl-top"><label for="${id}">${sl.label}</label></div><select id="${id}"></select>`;
+        row.innerHTML = `<div class="ctl-top"><label for="${id}">${sl.label}</label>${BACK}</div><select id="${id}"></select>`;
         const sel = $('select', row);
         for (const [v, name] of sl.opts()) sel.add(new Option(name, v));
         sel.addEventListener('change', () => setParam(key, sl.num ? Number(sel.value) : sel.value));
@@ -209,11 +259,11 @@ function buildControls() {
         if (auto) row.dataset.auto = '1';
         const range = `<input type="range" min="${p.min}" max="${p.max}" step="${p.step}" aria-label="${p.name}">`;
         row.innerHTML = `<div class="ctl-top"><label for="${id}">${p.name}${p.unit ? `<span class="unit">${p.unit}</span>` : ''}</label>
-          <div class="ctl-val"><input type="number" id="${id}" min="${p.min}" max="${p.max}" step="${p.step}"></div></div>` +
+          <div class="ctl-val">${BACK}<input type="number" id="${id}" min="${p.min}" max="${p.max}" step="${p.step}"></div></div>` +
           (auto ? `<div class="ctl-auto"><button type="button" class="chip" title="Переключить: расчётное значение или своё"></button>${range}</div>` : range);
         const num = $('input[type=number]', row), rng = $('input[type=range]', row);
         const clampStep = v => Number((Math.round(Math.max(p.min, Math.min(p.max, v)) / p.step) * p.step).toFixed(decimals(p.step)));
-        rng.addEventListener('input', () => { num.value = rng.value; setParam(key, Number(rng.value), true); });
+        rng.addEventListener('input', () => { num.value = rng.value; fillRange(rng); setParam(key, Number(rng.value), true); });
         rng.addEventListener('change', () => { if (held) release(); });   // отпустили ползунок (или шаг клавишей)
         num.addEventListener('change', () => {
           let v = Number(num.value);
@@ -228,6 +278,7 @@ function buildControls() {
           else { const e = effective(key); setParam(key, clampStep(e != null ? e : (AUTO[key].start != null ? AUTO[key].start : p.min))); }
         });
       }
+      if (row.dataset.key) $('.back', row).addEventListener('click', () => giveBack(row.dataset.key));
       box.appendChild(row);
     }
     host.appendChild(box);
@@ -250,12 +301,16 @@ function applyPreset(id) {
   syncControls();
   invalidate();
 }
+/* закрашенная часть дорожки ползунка: доля от 0 до 1 */
+function fillRange(r) {
+  const a = Number(r.min), b = Number(r.max);
+  r.style.setProperty('--p', b > a ? ((Number(r.value) - a) / (b - a)).toFixed(4) : 0);
+}
 function syncControls() {
   const ref = presetCase(state.preset);
   $('#preset').value = state.preset;
   const p = META.presets.find(x => x.id === state.preset);
   $('#preset-note').textContent = p ? p.note : '';
-  $('#side-rail-name').textContent = p ? p.name : '';
   for (const row of $$('#controls .ctl[data-key]')) {
     const key = row.dataset.key, v = state.case[key];
     const sel = $('select', row);
@@ -283,8 +338,14 @@ function syncControls() {
       if (key === 'b_q' && rq) rng.max = Math.max(10, Math.ceil(rq.q_top));   // ползунок дебита под подачу выбранного насоса
       if (document.activeElement !== num) num.value = shown == null ? '' : Number(shown).toFixed(d);
       if (document.activeElement !== rng && shown != null) rng.value = shown;
+      fillRange(rng);
+      // отметка на дорожке: где стоял ползунок у выбранной скважины
+      const a = Number(rng.min), b = Number(rng.max), from = Number(ref[key]), mark = !(row.dataset.auto && !isManual(key, from)) && b > a && from >= a && from <= b;
+      if (mark) rng.style.setProperty('--p0', ((from - a) / (b - a)).toFixed(4)); else rng.style.removeProperty('--p0');
+      row.classList.toggle('has-from', mark);
     }
     row.classList.toggle('changed', Math.abs(Number(v) - Number(ref[key])) > 1e-9 || (isNaN(Number(v)) && v !== ref[key]));
+    if (row.classList.contains('changed')) { const bk = $('.back', row); bk.title = `Вернуть: ${paramText(key, ref[key])}`; bk.setAttribute('aria-label', bk.title); }
   }
   const f = state.fluid, pi = $('#pb-info');
   if (pi) pi.textContent = f ? `Pнас ${fmt(f.pb)} атм, ${f.pb_user ? 'задано' : 'расчёт'}` : '';
@@ -303,13 +364,188 @@ function syncControls() {
     if (g.dataset.hide && g.dataset.hide.split(' ').includes(state.tab)) vis = false;
     if (g.dataset.esp) vis = showEsp;
     g.classList.toggle('hidden', !vis);
-    if (g.dataset.esp) g.classList.toggle('first', showEsp && state.tab !== 'sens');
+    if (g.dataset.esp) g.classList.toggle('first', showEsp && !['sens', 'temp', 'choke'].includes(state.tab));
     // свёрнутая группа: остаётся заголовок с главными значениями. По умолчанию свёрнута только «Скважина», когда показан насос
-    const fk = g.dataset.fold, folded = fk in state.fold ? !!state.fold[fk] : (fk === 'Скважина|' && showEsp);
+    const fk = g.dataset.fold, folded = state.all && (fk in state.fold ? !!state.fold[fk] : (fk === 'Скважина|' && showEsp));
     g.classList.toggle('folded', folded);
     $('.fold', g).setAttribute('aria-expanded', String(!folded));
     $('.fold-sum', g).textContent = folded ? foldSummary(g) : '';
   }
+  pickGroup();
+  syncTools();
+  syncNav();
+}
+
+/* ---------- панель: история, список изменений, быстрый переход ---------- */
+const hist = { past: [], next: [], cur: null, key: null, at: 0 };
+const snap = () => ({ preset: state.preset, case: Object.assign({}, state.case) });
+const diffKeys = (a, b) => Object.keys(Object.assign({}, a, b)).filter(k => a[k] !== b[k] && paramName(k));
+const paramSpec = key => META.params.find(p => p.key === key);
+const paramName = key => SELECTS[key] ? SELECTS[key].label : (paramSpec(key) || {}).name;
+const presetName = id => (META.presets.find(p => p.id === id) || {}).name || '';
+/* значение параметра словами: число с единицей, пункт списка или «по расчёту» */
+function paramText(key, v) {
+  if (SELECTS[key]) { const o = SELECTS[key].opts().find(x => String(x[0]) === String(v)); return o ? String(o[1]).split('  ')[0] : String(v); }
+  if (AUTO[key] && !isManual(key, v)) return AUTO[key].label;
+  const p = paramSpec(key);
+  return `${fmt(v, decimals(p.step))}${p.unit ? ' ' + p.unit : ''}`;
+}
+/* запоминаем состояние перед каждым изменением; пока тянут один ползунок, это одно изменение */
+function track() {
+  const was = hist.cur, now = snap();
+  if (!was) { hist.cur = now; return; }
+  const ks = diffKeys(was.case, now.case), same = was.preset === now.preset;
+  if (!ks.length && same) return;
+  const key = same && ks.length === 1 ? ks[0] : null, t = Date.now();
+  if (!(key && key === hist.key && t - hist.at < 900)) { hist.past.push(was); if (hist.past.length > 100) hist.past.shift(); }
+  hist.next = []; hist.key = key; hist.at = t; hist.cur = now;
+  syncTools();
+}
+function travel(from, to) {
+  const s = from.pop();
+  if (!s) return;
+  const ks = diffKeys(hist.cur.case, s.case), moved = s.preset !== hist.cur.preset;
+  to.push(hist.cur);
+  hist.cur = s; hist.key = null;
+  state.preset = s.preset;
+  state.case = Object.assign({}, s.case);
+  if (moved) { for (const k in state.base) state.base[k] = null; syncPinButtons(); }
+  if (document.activeElement && document.activeElement.closest('#controls')) document.activeElement.blur();   // поле в фокусе иначе не обновится
+  syncControls();
+  invalidate();
+  if (!moved && ks.length === 1) showParam(ks[0], false);
+}
+const undo = () => travel(hist.past, hist.next), redo = () => travel(hist.next, hist.past);
+function stepText(a, b) {
+  if (a.preset !== b.preset) return `скважина «${presetName(b.preset)}»`;
+  const ks = diffKeys(a.case, b.case);
+  return ks.length === 1 ? `${paramName(ks[0])}: ${paramText(ks[0], a.case[ks[0]])} → ${paramText(ks[0], b.case[ks[0]])}` : `параметров: ${ks.length}`;
+}
+function giveBack(key) {
+  if (document.activeElement && document.activeElement.closest('.ctl')) document.activeElement.blur();
+  setParam(key, presetCase(state.preset)[key]);
+}
+function syncTools() {
+  const u = $('#undo'), r = $('#redo'), past = hist.past, next = hist.next;
+  u.disabled = !past.length; r.disabled = !next.length;
+  u.title = past.length ? `Отменить (Ctrl+Z). ${stepText(hist.cur, past[past.length - 1])}` : 'Отменять пока нечего';
+  r.title = next.length ? `Вернуть (Ctrl+Y). ${stepText(hist.cur, next[next.length - 1])}` : 'Возвращать нечего';
+  const ref = presetCase(state.preset), ks = diffKeys(ref, state.case), d = $('#diff'), list = $('#diff-list');
+  d.innerHTML = ks.length ? `Изменено: <b>${ks.length}</b>` : 'Всё как в примере';
+  d.title = ks.length ? 'Показать, что изменено' : '';
+  d.disabled = !ks.length; $('#reset').disabled = !ks.length;
+  if (!ks.length) state.diff = false;
+  d.setAttribute('aria-expanded', String(!!state.diff));
+  list.classList.toggle('hidden', !state.diff);
+  if (state.diff) list.innerHTML = ks.map(k => {
+    const here = !!paramRow(k), tab = here ? '' : tabWith(k);
+    return `<div class="df"><button type="button" class="df-go" data-go="${k}"${here || tab ? '' : ' disabled'} title="${here ? 'Перейти к параметру' : tab ? 'Открыть вкладку и перейти к параметру' : ''}"><span>${paramName(k)}${tab ? `<i>${tabTitle(tab)}</i>` : ''}</span><small>${paramText(k, ref[k])} → <b>${paramText(k, state.case[k])}</b></small></button>${BACK.replace('class="back"', `class="back" data-back="${k}" title="Вернуть: ${paramText(k, ref[k])}" aria-label="Вернуть"`)}</div>`;
+  }).join('');
+}
+/* вкладка, где меняется параметр, которого нет на текущей */
+const tabTitle = tab => [...$(`#tabs button[data-tab="${tab}"]`).childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
+function tabWith(key) {
+  const tabs = GROUPS.filter(g => g.items.some(it => it.replace(/^(sel|auto):/, '') === key)).map(g => g.only || (g.esp ? 'esp' : 'natural'));
+  return ['natural', 'esp', ...TABS].find(t => tabs.includes(t)) || '';
+}
+const paramRow = key => $$(`#controls .ctl[data-key="${key}"]`).find(r => !r.closest('.group').classList.contains('hidden'));
+/* прокрутить панель к группе или параметру и на секунду подсветить */
+function showInPanel(node, flash) {
+  const body = $('#side-body'), scrolls = body.scrollHeight > body.clientHeight + 1 && getComputedStyle(body).overflowY !== 'visible';
+  const smooth = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+  const a = node.getBoundingClientRect(), b = body.getBoundingClientRect();
+  if (scrolls) { const k = b.height / body.offsetHeight || 1; if (node.classList.contains('group') || a.top < b.top || a.bottom > b.bottom) body.scrollTo({ top: body.scrollTop + (a.top - b.top) / k - 4, behavior: smooth }); }
+  else if (MODE === 'flow') node.scrollIntoView({ block: 'start', behavior: smooth });
+  const el = flash || node;
+  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+}
+function unfold(g) { if (g.classList.contains('folded')) { state.fold[g.dataset.fold] = false; save(); syncControls(); } }
+function showParam(key, open = true) {
+  const row = paramRow(key);
+  if (!row) return;
+  const g = row.closest('.group');
+  if (!state.all) openGroup(g); else if (open) unfold(g);
+  if (row.offsetParent) showInPanel(row);
+}
+/* режим «по одной»: на экране только выбранная группа. Выбор помнится для каждой вкладки, вначале открыта главная группа вкладки */
+function pickGroup() {
+  const gs = navGroups(), want = state.grp[state.tab] || (state.tab === 'well' ? 'Скважина|' : '');
+  const at = gs.find(g => g.dataset.fold === want) || gs[0];
+  for (const g of $$('#controls .group')) g.classList.toggle('off', !state.all && g !== at);
+  $('#controls').classList.toggle('one', !state.all);
+  return at;
+}
+function openGroup(g) {
+  if (!g.classList.contains('off')) return;
+  state.grp[state.tab] = g.dataset.fold;
+  save(); syncControls();
+  $('#side-body').scrollTop = 0;
+}
+let navKey = '', navHold = 0;
+/* подпись на плитке группы: текущие значения первых двух числовых параметров, чтобы обзор не терялся,
+   когда открыта одна группа. Где чисел нет (только списки или расчётные величины), остаётся описание группы */
+function tileSub(d) {
+  const vals = [];
+  for (const it of d.items) {
+    if (vals.length >= 2) break;
+    const [kind, key] = it.includes(':') ? it.split(':') : ['num', it];
+    if (kind !== 'num' && kind !== 'auto') continue;
+    const p = paramSpec(key), v = state.case[key];
+    if (!p || typeof v !== 'number' || (kind === 'auto' && state.auto && state.auto[key])) continue;
+    const dg = p.step < 1 ? Math.min(3, (String(p.step).split('.')[1] || '').length) : 0;
+    vals.push(fmt(v, dg) + (p.unit && p.unit.length <= 4 ? ' ' + p.unit : ''));
+  }
+  return vals.length ? vals.join(' · ') : d.sub;
+}
+const navGroups = () => $$('#controls .group:not(.hidden)').sort((a, b) => b.classList.contains('first') - a.classList.contains('first'));
+function syncNav() {
+  const nav = $('#side-nav'), gs = navGroups(), key = state.tab + gs.map(g => g.dataset.fold).join();
+  if (key !== navKey) {
+    navKey = key;
+    nav.innerHTML = gs.map(g => { const d = GROUPS[g.dataset.gi]; return `<button type="button" title="${d.sub}"><b>${d.tile}</b><small>${tileSub(d)}</small></button>`; }).join('');
+    $$('button', nav).forEach((b, i) => {
+      b.style.setProperty('--c', $('.fold i', gs[i]).style.background);
+      b.addEventListener('click', () => { if (!state.all) { openGroup(gs[i]); return; } navHold = Date.now() + 700; unfold(gs[i]); showInPanel(gs[i], $('.fold', gs[i])); markNav(i); });
+    });
+    $('#side-body').scrollTop = 0;
+  }
+  $$('button', nav).forEach((b, i) => { const sm = $('small', b); if (sm && gs[i]) sm.textContent = tileSub(GROUPS[gs[i].dataset.gi]); });
+  nav.classList.toggle('hidden', gs.length < 2);
+  $('#nav-head').classList.toggle('hidden', gs.length < 2);
+  $('#nav-all').textContent = state.all ? 'По одной' : 'Показать все';
+  $('#nav-all').title = state.all ? 'Показывать только выбранную группу' : 'Показать параметры всех групп одним списком';
+  $$('button', nav).forEach((b, i) => { b.classList.toggle('dot', !!$('.ctl.changed', gs[i])); b.title = `${GROUPS[gs[i].dataset.gi].name}: ${foldSummary(gs[i])}`; });
+  spyNav();
+}
+const markNav = i => $$('#side-nav button').forEach((b, k) => { b.classList.toggle('on', k === i); b.setAttribute('aria-pressed', String(k === i)); });
+/* какая группа сейчас наверху панели */
+function spyNav() {
+  if (!state.all) { markNav(navGroups().findIndex(g => !g.classList.contains('off'))); return; }
+  if (Date.now() < navHold) return;
+  const body = $('#side-body');
+  if (body.scrollHeight <= body.clientHeight + 1 || MODE === 'flow') { markNav(-1); return; }
+  const top = body.getBoundingClientRect().top + 50, gs = navGroups();
+  let at = 0;
+  gs.forEach((g, i) => { if (g.getBoundingClientRect().top <= top) at = i; });
+  if (body.scrollTop + body.clientHeight >= body.scrollHeight - 2) at = gs.length - 1;
+  markNav(at);
+}
+function initPanel() {
+  $('#undo').addEventListener('click', undo);
+  $('#redo').addEventListener('click', redo);
+  $('#diff').addEventListener('click', () => { state.diff = !state.diff; syncTools(); });
+  $('#diff-list').addEventListener('click', e => {
+    const b = e.target.closest('[data-back]'), g = e.target.closest('[data-go]');
+    if (b) giveBack(b.dataset.back); else if (g) { if (!paramRow(g.dataset.go)) setTab(tabWith(g.dataset.go)); showParam(g.dataset.go); }
+  });
+  $('#nav-all').addEventListener('click', () => { state.all = !state.all; save(); syncControls(); $('#side-body').scrollTop = 0; });
+  $('#side-body').addEventListener('scroll', spyNav, { passive: true });
+  document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.matches('input[type=number], input[type=text], textarea')) return;   // в поле ввода отмена обычная
+    if (e.code === 'KeyZ') { e.preventDefault(); (e.shiftKey ? redo : undo)(); }
+    else if (e.code === 'KeyY') { e.preventDefault(); redo(); }
+  });
+  track();
 }
 /* строка под заголовком свёрнутой группы: первые три значения */
 function foldSummary(g) {
@@ -326,7 +562,7 @@ function setParam(key, v, drag) {
   state.case[key] = v;
   syncControls();
   if (drag && state.tab !== 'sens' && slow(liftOf())) { hold(); return; }
-  invalidate();
+  invalidate(drag);
 }
 /* ползунок тянут, а расчёт медленный: не считаем каждое положение, только отмечаем, что графики устарели */
 function hold() {
@@ -353,13 +589,16 @@ function refreshFluid() {
 function dirtyAll() {
   state.dirty.natural = state.dirty.esp = state.dirty.pvt = state.dirty.bench = state.dirty.sep = state.dirty.motor = state.dirty.choke = state.dirty.ann = state.dirty.temp = true;
 }
-function invalidate() {
+function invalidate(drag) {
+  track();
   dirtyAll();
   save();
   if (state.tab === 'sens') { markStale(); refreshFluid(); return; }
+  // ползунок тянут, расчёт быстрый: считаем по ходу движения, а не ждём, пока рука остановится
+  if (drag && armed) return;
   clearTimeout(timer);
   armed = true;
-  timer = setTimeout(() => { armed = false; recalc(); }, window.StandLocal ? 150 : 90);
+  timer = setTimeout(() => { armed = false; recalc(); }, drag ? 25 : window.StandLocal ? 150 : 90);
   if (slow(liftOf())) dim(true);
 }
 
@@ -373,7 +612,7 @@ async function recalc() {
   const lift = liftOf(), key = reqKey(lift), sent = JSON.stringify(state.case), t0 = performance.now(), my = ++gen;
   // пока считали, параметры поменяли: медленный ответ в таком случае не рисуем, следом уже идёт свежий
   const outdated = () => slow(lift) && (armed || held || pending || reqKey(lift) !== key);
-  setStatus('busy', 'считаю…');
+  const note = setTimeout(() => setStatus('busy', 'считаю…'), slow(lift) ? 0 : 250);   // быстрый расчёт строкой состояния не мигает
   if (slow(lift)) dim(true);
   try {
     const r = lift === 'pvt' ? await post('/api/pvt', { case: state.case, temps: pvtTemps(), comp: state.pvtComp && state.pvtV === 'curves' ? 1 : 0 }, 'main')
@@ -402,7 +641,7 @@ async function recalc() {
     if (sent === JSON.stringify(state.case)) {
       state.dirty[lift] = false;
       // сервер мог поджать значения (например, глубину насоса под перфорацию)
-      for (const k of ['h_pump', 'stages']) if (r.case[k] !== state.case[k] && lift === 'esp') state.case[k] = r.case[k];
+      for (const k of ['h_pump', 'stages']) if (r.case[k] !== state.case[k] && lift === 'esp') { state.case[k] = r.case[k]; if (hist.cur) hist.cur.case[k] = r.case[k]; }
       syncControls();
     }
     if (state.tab === tab) render(tab);
@@ -410,6 +649,7 @@ async function recalc() {
   } catch (e) {
     if (!e.superseded) { setStatus('err', 'ошибка расчёта'); dim(false); console.error(e); }   // superseded: запрос в очереди сменил более новый
   } finally {
+    clearTimeout(note);
     busy--;
     if (pending) recalc();
   }
@@ -684,7 +924,7 @@ function renderNatural() {
     xMin: 0, xMax: Math.max(r.q_aof, b ? b.q_aof : 0) * 1.04, yMin: 0, yMax: Math.max(pMax * 1.1, Math.min(vMax * 1.05, pMax * 1.5)),
     xLabel: 'Дебит жидкости, м³/сут', yLabel: 'Забойное давление, атм', xName: 'Q', xUnit: 'м³/сут', yUnit: 'атм',
     hlines: [{ y: r.pb, color: PAL.ink3, label: 'давление насыщения' }],
-    markers: r.points.map(p => ({ x: p.q, y: p.p_wf, color: C.ink, hollow: !p.stable, pulse: p.stable,
+    markers: r.points.map(p => ({ x: p.q, y: p.p_wf, color: C.ink, hollow: !p.stable, pulse: p.stable, drop: p.stable, note: p.stable ? `${fmt(p.q, 1)} м³/сут · ${fmt(p.p_wf)} атм` : '',
       label: p.stable ? 'рабочая точка' : 'неустойчивая точка' })).concat(kneeMarker(r)),
   });
   profileChart($('#ch-nat-prof'), r, b, {});
@@ -1009,7 +1249,7 @@ function renderEsp() {
     height: CH(), series: s, xMin: 0, xMax, yMin: 0, yMax: pMax * 1.12,
     xLabel: 'Дебит жидкости, м³/сут', yLabel: 'Забойное давление, атм', xName: 'Q', xUnit: 'м³/сут', yUnit: 'атм',
     hlines: [{ y: r.pb, color: PAL.ink3, label: 'давление насыщения' }],
-    markers: r.points.map(p => ({ x: p.q, y: p.p_wf, color: C.ink, hollow: !p.stable, pulse: p.stable, label: p.stable ? 'рабочая точка' : 'неустойчивая точка' })).concat(kneeMarker(r)),
+    markers: r.points.map(p => ({ x: p.q, y: p.p_wf, color: C.ink, hollow: !p.stable, pulse: p.stable, drop: p.stable, note: p.stable ? `${fmt(p.q, 1)} м³/сут · ${fmt(p.p_wf)} атм` : '', label: p.stable ? 'рабочая точка' : 'неустойчивая точка' })).concat(kneeMarker(r)),
   });
 
   const fin = arr => arr.filter(v => v != null && isFinite(v));
@@ -1380,14 +1620,14 @@ function renderChoke() {
     if (!cur) {  // подпись диаметра у конца тонкой кривой
       let k = -1;
       cv.p.forEach((v, i) => { if (v != null && v <= pTop * 0.97) k = i; });
-      if (k >= 0) tags.push({ x: r.q[k], y: cv.p[k], color: PAL.plumSoft, r: 2, note: `${fmt(cv.d)} мм`, noteColor: PAL.plumDim });
+      if (k >= 0) tags.push({ x: r.q[k], y: cv.p[k], color: PAL.plumSoft, r: 2, opt: true, note: `${fmt(cv.d)} мм`, noteColor: PAL.plumDim });
     }
   }
   const hl = [{ y: c.p_line, color: PAL.ink3, label: `линия ${fmt(c.p_line)} атм` }];
   if (!on) hl.push({ y: c.p_wh, color: C.vlp, label: `Pуст задано: ${fmt(c.p_wh)} атм` });
   Chart.draw($('#ch-c-node'), { height: CH(300), series: s, xMin: 0, xMax: r.q_aof, yMin: 0, yMax: pTop, xLabel: 'Дебит жидкости, м³/сут', yLabel: 'Давление на устье, атм',
     xName: 'Q', xUnit: 'м³/сут', yUnit: 'атм', hlines: hl,
-    markers: tags.concat(op ? [{ x: op.q_liq, y: wh.p_wh, color: C.ink, pulse: true, label: `${fmt(op.q_liq, 1)} м³/сут, ${fmt(wh.p_wh, 1)} атм` }] : []) });
+    markers: tags.concat(op ? [{ x: op.q_liq, y: wh.p_wh, color: C.ink, pulse: true, drop: true, label: `${fmt(op.q_liq, 1)} м³/сут, ${fmt(wh.p_wh, 1)} атм` }] : []) });
 
   /* 2. дебит от диаметра */
   const rg = r.reg.filter(x => x.q != null), qTop = Math.max(...rg.map(x => x.q), fr ? fr.q_liq : 0, 1) * 1.15;
@@ -1538,7 +1778,7 @@ function syncNotes() {
   document.body.classList.toggle('no-notes', !state.notes);
   document.body.classList.toggle('no-side', !state.side);
   const pn = (META.presets.find(p => p.id === state.preset) || {}).name;
-  $('#side-rail-name').textContent = pn || '';
+  $('#side-rail').title = 'Показать параметры скважины' + (pn ? `: ${pn}` : '');
   const page = $('#page-' + state.tab), badge = page && $('.nr-badge', page);
   if (!badge) return;
   const n = $$('.msgs .msg.warn, .msgs .msg.bad', page).length;   // свёрнуто, а в пояснениях есть предупреждение: показываем метку
@@ -1547,10 +1787,10 @@ function syncNotes() {
 }
 function renderMsgs(host, msgs) {
   host.innerHTML = (msgs && msgs.length)
-    ? msgs.map(m => `<div class="msg ${m.level}">${m.text}</div>`).join('')
+    ? msgs.map(m => `<div class="msg${m.level === 'info' ? '' : ' ' + m.level}">${m.text}</div>`).join('')
     : '<div class="msg ok">Замечаний нет: скважина работает штатно.</div>';
 }
-function render(tab) {
+function render(tab, again = 0) {
   layoutMode();
   setTimeout(syncNotes, 0);
   setTimeout(syncZoom, 0);   // названия графиков в полосе могли измениться (типоразмер насоса, сепаратор)
@@ -1565,6 +1805,7 @@ function render(tab) {
   if (tab === 'temp') renderTemp();
   if (tab === 'well') renderWell();
   if (tab === 'prof') renderProf();
+  if (again < 3 && growRows(tab)) render(tab, again + 1);
 }
 
 /* ---------- вкладка 4: конструкция ---------- */
@@ -1597,9 +1838,25 @@ function renderWell() {
   const rl = [`Pпл = ${fmt(c.p_res)} атм`];
   if (op) rl.unshift(`Pзаб = ${fmt(op.p_wf)} атм`), rl.push(`депрессия ${fmt(op.drawdown)} атм`);
   labels.push({ h: c.h_perf, at: 'cas', perf: true, title: `Перфорация ${fmt(c.h_perf)} м`, lines: rl });
-  Chart.well($('#ch-well'), { height: CH(560), lift, h_perf: c.h_perf, h_pump: c.h_pump, d_tub: c.d_tub, d_cas: c.d_cas,
+  // режимы течения: участки одного режима собираем в одну строку подписи
+  const pr = r.profile, segs = pr && pr.flow ? pr.flow : [];
+  const vm = pr ? pr.vsl.map((v, i) => v + pr.vsg[i]) : [], ga = pr ? pr.hl.map(v => 1 - v) : [];
+  const span = (arr, s, d, k = 1) => { const v = arr.filter((_, i) => pr.h[i] >= s.h0 - 40 && pr.h[i] <= s.h1 + 40).map(x => fmt(x * k, d)); return v.length ? (v[0] === v[v.length - 1] ? v[0] : `${v[v.length - 1]} → ${v[0]}`) : '—'; };
+  const rng = s => `${fmt(Math.round(s.h0 / 10) * 10)}–${fmt(Math.round(s.h1 / 10) * 10)}`;
+  for (const s of segs) s.tip = `${s.name[0].toUpperCase() + s.name.slice(1)}: ${rng(s)} м\n` + (s.code === 'liq' ? 'течёт одна жидкость' : `газ занимает ${span(ga, s, 0, 100)}% сечения`) + `\nскорость ${span(vm, s, 2)} м/с (снизу вверх)`;
+  const names = [...new Set(segs.map(s => s.name))];
+  $('#well-flow').innerHTML = segs.length ? names.map(n => { const g = []; for (const s of segs) if (s.name === n) { const p = g[g.length - 1]; if (p && Math.abs(p.h1 - s.h0) < 1) p.h1 = s.h1; else g.push({ color: s.color, h0: s.h0, h1: s.h1 }); } return `<span><i style="background:${g[0].color}"></i><b>${n}</b> ${g.map(rng).join(', ')} м</span>`; }).join('') : '<span>Скважина не работает, потока нет.</span>';
+  const ab = $('#well-anim');
+  ab.classList.toggle('off', !state.anim); ab.disabled = !segs.length;
+  ab.title = state.anim ? 'Остановить движение потока' : 'Запустить движение потока'; ab.setAttribute('aria-label', ab.title);
+  Chart.flowRun(state.anim);
+  // где в НКТ появляется свободный газ: граница участка без газа и участка с газом над ним
+  const gi = segs.findIndex((s, i) => i && s.code === 'liq' && segs[i - 1].code !== 'liq' && s.h0 < (esp ? c.h_pump : c.h_perf) - 1);
+  const hg = gi > 0 ? segs[gi].h0 : null, nTub = pr && pr.n_tub ? pr.n_tub : pr ? pr.h.length : 0;
+  const gasMk = hg ? [{ x: Chart.interp(pr.h.slice(0, nTub), pr.p.slice(0, nTub), hg), y: hg, color: C.vlp, r: 4.5, note: `газ выше ${fmt(Math.round(hg / 10) * 10)} м`, noteColor: C.vlp }] : [];
+  Chart.well($('#ch-well'), { flow: segs.length ? { segs, h: pr.h, v: vm, a: ga, nt: pr.n_tub || 0 } : null, height: CH(560), lift, h_perf: c.h_perf, h_pump: c.h_pump, d_tub: c.d_tub, d_cas: c.d_cas,
     working: !!op, h_dyn: op ? op.h_dyn : null, gasSep: esp && c.gas_sep > 0, labels });
-  profileChart($('#ch-well-prof'), r, null, { height: CH(560),
+  profileChart($('#ch-well-prof'), r, null, { height: CH(560), markers: gasMk,
     hlines: esp && op ? [{ y: op.h_dyn, color: PAL.ink3, label: 'динамический уровень' }] : [] });
 
   const row = (k, v, u) => `<dt>${k}</dt><dd>${v}${u ? `<small>${u}</small>` : ''}</dd>`;
@@ -1694,7 +1951,7 @@ function renderProf() {
     const mp = pr.map, host = $('#ch-p-map');
     if (!mp) {
       host.className = 'ch placeholder';
-      host.textContent = 'Карту режимов построить не удалось.';
+      host.textContent = 'Корреляция Хагедорна-Брауна режимы течения не различает, карты у неё нет. Выберите Ансари или Беггса-Брилла (модель потока в трубе, слева).';
       $('#prof-map-note').textContent = $('#prof-map-hint').textContent = '';
     } else {
       host.className = 'ch';
@@ -1705,7 +1962,7 @@ function renderProf() {
       else if (tr.other) t += ` С глубиной границы немного сдвигаются: ${tr.other} из ${n} точек по своим свойствам в другом режиме, чем фон под ними.`;
       if (tr.h.length && tr.h[n - 1] < (nt ? pr.h_pump : hp) - 1) t += ` Глубже ${fmt(tr.h[n - 1], 0)} м свободного газа в НКТ нет.`;
       if (mp.below_pump) t += ' Участок под насосом (колонна, другой диаметр) на карту не нанесён.';
-      if (c.corr !== 1) t += ' Режимы по модели Ансари: у Беггса-Брилла своя карта построена для горизонтальной трубы, у Хагедорна-Брауна режимов нет.';
+      if (c.corr === 0) t += ' У Беггса-Брилла это карта для горизонтальной трубы: по ней выбирается формула доли жидкости.';
       $('#prof-map-hint').textContent = t;
       Chart.regimeMap(host, { height: H, map: mp, track: tr, xLabel: 'Приведённая скорость газа, м/с', yLabel: 'Приведённая скорость жидкости, м/с',
         ends: ['устье', n ? `${fmt(tr.h[n - 1], 0)} м` : ''] });
@@ -1732,27 +1989,53 @@ function markStale() {
   $('#ch-fam-q').style.opacity = 0.45;
   setStatus('', 'параметры изменены: перестройте');
 }
+/* по каким параметрам построены графики: если они уже другие, график бледнеет до перестройки */
+const sensSig = () => state.sens.mode + JSON.stringify(state.case);
+const sensWait = (id, text) => { const e = $('#' + id); if (e.classList.contains('placeholder')) e.textContent = text; };
+/* первый заход на вкладку: сразу строим оба графика, чтобы экран не стоял пустым */
+async function autoSens() {
+  if (state.sens.data || state.sens.auto) return;
+  state.sens.auto = true;
+  sensWait('ch-fam', 'Построю после торнадо…');
+  // Фонтан не работает, а насос задан: первое торнадо и семейство строим для ЭЦН, иначе там одно «стоп»
+  if (state.sens.mode === 'natural') {
+    try {
+      const nat = await post('/api/calc', { case: Object.assign({}, state.case, { lift: 'natural' }) }, 'sens');
+      if (!nat.op && state.case.pump_id) {
+        state.sens.mode = 'esp';
+        $$('#sens-mode button').forEach(x => x.classList.toggle('on', x.dataset.v === 'esp'));
+        syncControls(); fillFamKeys();
+      }
+    } catch (e) { console.error(e); }
+  }
+  await runSens();
+  if (!state.fam.data) await runFam();
+}
 async function runSens() {
   const btn = $('#sens-run');
   btn.disabled = true;
   setStatus('busy', 'считаю торнадо…');
+  sensWait('ch-tornado', 'Считаю торнадо…');
+  const sig = sensSig();
   try {
     state.sens.delta = Number($('#sens-delta').value);
     state.sens.data = await post('/api/sens', { case: Object.assign({}, state.case, { lift: state.sens.mode }), delta: state.sens.delta }, 'sens');
-    renderSens();
+    state.sens.sig = sig;
+    if (state.tab === 'sens') renderSens();
     setStatus('', 'готов');
-  } catch (e) { setStatus('err', 'ошибка расчёта'); console.error(e); }
+  } catch (e) { setStatus('err', 'ошибка расчёта'); console.error(e); sensWait('ch-tornado', 'Нажмите «Построить».'); }
   btn.disabled = false;
 }
 function renderSens() {
   const d = state.sens.data, host = $('#ch-tornado');
   if (!d) return;
-  host.className = '';
-  host.style.opacity = 1;
+  const fit = MODE === 'wide';   // на широком экране графики делят высоту окна
+  host.className = fit ? 'ch' : '';
+  host.style.opacity = state.sens.sig === sensSig() ? 1 : 0.45;
   const m = state.sens.metric;
   const rows = d.rows.map(r => ({ name: r.name, unit: r.unit, lo: r.lo, hi: r.hi, vLo: r[m + '_lo'], vHi: r[m + '_hi'], okLo: r.ok_lo, okHi: r.ok_hi }))
     .sort((a, b) => Math.abs(b.vHi - b.vLo) - Math.abs(a.vHi - a.vLo));
-  Chart.tornado(host, rows, d.base[m], { xLabel: (m === 'q_liq' ? 'Дебит жидкости' : 'Дебит нефти') + ', м³/сут', colorLo: C.ipr, colorHi: C.vlp });
+  Chart.tornado(host, rows, d.base[m], { xLabel: (m === 'q_liq' ? 'Дебит жидкости' : 'Дебит нефти') + ', м³/сут', colorLo: C.ipr, colorHi: C.vlp, height: fit ? 'fit' : 0, reserve: d.base.ok ? 0 : 64 });
   if (!d.base.ok) {
     const n = document.createElement('div');
     n.className = 'msg warn';
@@ -1791,6 +2074,8 @@ async function runFam() {
   const btn = $('#fam-run');
   btn.disabled = true;
   setStatus('busy', 'считаю семейство…');
+  sensWait('ch-fam', 'Считаю семейство кривых…');
+  const sig = sensSig();
   try {
     const key = $('#fam-key').value;
     let values;
@@ -1801,15 +2086,17 @@ async function runFam() {
       values = Array.from({ length: n }, (_, i) => Number((Math.round((a + (b - a) * i / (n - 1)) / st) * st).toFixed(4)));
     }
     state.fam.data = await post('/api/family', { case: Object.assign({}, state.case, { lift: state.sens.mode }), key, values }, 'fam');
-    renderFam();
+    state.fam.sig = sig;
+    if (state.tab === 'sens') renderFam();
     setStatus('', 'готов');
-  } catch (e) { setStatus('err', 'ошибка расчёта'); console.error(e); }
+  } catch (e) { setStatus('err', 'ошибка расчёта'); console.error(e); sensWait('ch-fam', 'Нажмите «Построить».'); }
   btn.disabled = false;
 }
 function renderFam() {
   const d = state.fam.data, host = $('#ch-fam'), hq = $('#ch-fam-q');
   if (!d) return;
-  host.className = ''; host.style.opacity = 1; hq.style.opacity = 1;
+  const fit = MODE === 'wide';
+  host.className = fit ? 'ch' : ''; host.style.opacity = hq.style.opacity = state.fam.sig === sensSig() ? 1 : 0.45;
   const n = d.items.length;
   const col = i => FAM_COLORS[n <= 1 ? 0 : Math.round(i * (6 / (n - 1)))] || FAM_COLORS[i % FAM_COLORS.length];
   const p = META.params.find(x => x.key === d.key);
@@ -1822,15 +2109,19 @@ function renderFam() {
     if (it.op) mk.push({ x: it.op.q_liq, y: it.op.p_wf, color: col(i), r: 5 });
     xMax = Math.max(xMax, it.q_aof); yMax = Math.max(yMax, ...it.ipr);
   });
-  Chart.draw(host, { height: 420, series: s, markers: mk, xMin: 0, xMax: xMax * 1.03, yMin: 0, yMax: yMax * 1.15,
+  const main = () => Chart.draw(host, { height: fit ? 'fit' : 420, series: s, markers: mk, xMin: 0, xMax: xMax * 1.03, yMin: 0, yMax: yMax * 1.15,
     xLabel: 'Дебит жидкости, м³/сут   (сплошные: VLP, пунктир: IPR, точки: рабочий режим)', yLabel: 'Забойное давление, атм', xName: 'Q', xUnit: 'м³/сут', yUnit: 'атм' });
+  // сначала правая часть: от неё зависит, сколько высоты достанется кривым
   if (d.key === 'corr') {
-    hq.className = 'msgs';
+    hq.className = 'msgs fam-msgs';
     hq.innerHTML = d.items.map(it => `<div class="msg">${lab(it)}: ${it.op ? `<b>${fmt(it.op.q_liq, 1)}</b> м³/сут при забойном ${fmt(it.op.p_wf, 0)} атм` : 'скважина не работает'}</div>`).join('') +
       '<div class="msg warn">Модели потока дают разный ответ на одних и тех же данных. В инженерной практике модель настраивают по замерам.</div>';
+    main();
   } else {
-    hq.className = '';
-    Chart.draw(hq, { height: 420, xLabel: `${d.name}${d.unit ? ', ' + d.unit : ''}`, yLabel: 'Дебит, м³/сут', yMin: 0, xName: d.name, xUnit: d.unit, yUnit: 'м³/сут',
+    hq.innerHTML = '';
+    hq.className = fit ? 'ch' : '';
+    main();
+    Chart.draw(hq, { height: fit ? 'fit' : 420, xLabel: `${d.name}${d.unit ? ', ' + d.unit : ''}`, yLabel: 'Дебит, м³/сут', yMin: 0, xName: d.name, xUnit: d.unit, yUnit: 'м³/сут',
       series: [
         { name: 'жидкость', color: C.ink, dots: true, x: d.items.map(i => i.value), y: d.items.map(i => i.op ? i.op.q_liq : 0) },
         { name: 'нефть', color: C.vlp, dots: true, x: d.items.map(i => i.value), y: d.items.map(i => i.op ? i.op.q_oil : 0) },
@@ -1839,6 +2130,24 @@ function renderFam() {
 }
 
 /* ---------- вкладки, сохранение ---------- */
+/* телефон: вместо ряда вкладок список разделов со стрелками «назад» и «вперёд» */
+function initTabPick() {
+  const sel = $('#tab-sel');
+  for (const g of $$('#tabs .tab-group')) {
+    const og = document.createElement('optgroup');
+    og.label = $('.tab-cap', g).textContent;
+    for (const b of $$('button', g)) og.append(new Option(b.textContent.trim().replace(/^(\d+)\s+/, '$1. '), b.dataset.tab));
+    sel.append(og);
+  }
+  const go = i => { const b = $$('#tabs button')[i]; if (b) b.click(); };
+  sel.addEventListener('change', () => go(sel.selectedIndex));
+  for (const b of $$('#tab-pick button')) b.addEventListener('click', () => go(sel.selectedIndex + Number(b.dataset.step)));
+}
+function syncTabPick() {
+  const sel = $('#tab-sel');
+  sel.selectedIndex = Array.from($$('#tabs button')).findIndex(b => b.classList.contains('on'));
+  for (const b of $$('#tab-pick button')) b.disabled = !sel.options[sel.selectedIndex + Number(b.dataset.step)];
+}
 function setTab(tab) {
   state.tab = tab;
   if (tab === 'natural' || tab === 'esp') state.wellMode = tab;
@@ -1849,24 +2158,36 @@ function setTab(tab) {
   syncControls();
   save();
   layoutMode();
+  syncTabPick();
   if (tab !== 'sens') { const l = liftOf(); if (state.dirty[l] || !state.res[l]) recalc(); else { render(tab); setStatus('', 'готов'); } }
-  else { fillFamKeys(); if (!state.fluid) refreshFluid(); setStatus('', (state.sens.data || state.fam.data) && (state.dirty.natural || state.dirty.esp) ? 'параметры изменены: перестройте' : 'готов'); }
+  else {
+    fillFamKeys();
+    if (!state.fluid) refreshFluid();
+    renderSens(); renderFam();
+    const old = [state.sens, state.fam].some(o => o.data && o.sig !== sensSig());
+    setStatus('', old ? 'параметры изменены: перестройте' : 'готов');
+    if (new URLSearchParams(location.hash.slice(1)).get('auto') !== '1') autoSens();
+  }
 }
 function save() {
-  try { localStorage.setItem(STORE, JSON.stringify({ tab: state.tab, preset: state.preset, case: state.case, wellMode: state.wellMode, pvtT: state.pvtT, pvtV: state.pvtV, pvtComp: state.pvtComp, notes: state.notes, side: state.side, zoom: state.zoom, pathK: state.pathK, sepV: state.sepV, profV: state.profV, fold: state.fold })); } catch (e) { /* без сохранения */ }
+  try { localStorage.setItem(STORE, JSON.stringify({ tab: state.tab, preset: state.preset, case: state.case, wellMode: state.wellMode, pvtT: state.pvtT, pvtV: state.pvtV, pvtComp: state.pvtComp, notes: state.notes, side: state.side, zoom: state.zoom, pathK: state.pathK, sepV: state.sepV, profV: state.profV, fold: state.fold, all: state.all, grp: state.grp, anim: state.anim })); } catch (e) { /* без сохранения */ }
 }
 function restore() {
   state.case = presetCase(state.preset);
   try {
     const s = JSON.parse(localStorage.getItem(STORE) || 'null');
+    if (!s && window.innerWidth < 760) state.side = false;   // на телефоне сначала результат, параметры открываются кнопкой
     if (s && s.case) {
       state.preset = META.presets.some(p => p.id === s.preset) ? s.preset : state.preset;
       state.case = Object.assign(presetCase(state.preset), s.case);
       state.tab = TABS.includes(s.tab) ? s.tab : 'natural';
       if (s.wellMode === 'esp') state.wellMode = 'esp';
+      if (typeof s.anim === 'boolean') state.anim = s.anim;
       if (s.pvtT && (s.pvtT.mode === 'two' || s.pvtT.mode === 'range')) Object.assign(state.pvtT, s.pvtT);
       if (s.sepV) Object.assign(state.sepV, s.sepV);
       if (s.fold && typeof s.fold === 'object') state.fold = s.fold;
+      if (s.grp && typeof s.grp === 'object') state.grp = s.grp;
+      state.all = s.all === true;
       if (PROF_VIEWS.includes(s.profV)) state.profV = s.profV;
       if (s.pvtV === 'path') state.pvtV = 'path';
       if (s.pvtComp === 1) state.pvtComp = 1;
@@ -1896,6 +2217,7 @@ function restore() {
 }
 
 async function init() {
+  layoutMode();
   setStatus('busy', 'загрузка…');
   META = window.StandLocal ? await window.StandLocal.call('/api/meta') : await (await fetch('/api/meta')).json();
   buildControls();
@@ -1906,12 +2228,14 @@ async function init() {
   if (window.StandLocal) window.dispatchEvent(new CustomEvent('stand-workers', { detail: window.StandLocal.workers() }));
   layoutMode();
   for (const b of $$('#tabs button')) b.addEventListener('click', () => setTab(b.dataset.tab === 'prof' ? state.anTab : b.dataset.tab));
+  initTabPick();
   for (const b of $$('.an-view button')) b.addEventListener('click', () => setTab(b.dataset.tab));
   for (const b of $$('[data-pin]')) b.addEventListener('click', () => { const t = b.dataset.pin; state.base[t] = state.res[t]; syncPinButtons(); render(t); });
   for (const b of $$('[data-unpin]')) b.addEventListener('click', () => { const t = b.dataset.unpin; state.base[t] = null; syncPinButtons(); render(t); });
   const seg = (id, fn) => $$(`#${id} button`).forEach(b => b.addEventListener('click', () => { $$(`#${id} button`).forEach(x => x.classList.toggle('on', x === b)); fn(b.dataset.v); }));
   seg('sens-mode', v => { state.sens.mode = v; syncControls(); fillFamKeys(); markStale(); });
   seg('sens-metric', v => { state.sens.metric = v; renderSens(); });
+  $('#well-anim').addEventListener('click', () => { state.anim = !state.anim; save(); renderWell(); });
   seg('well-mode', v => { state.wellMode = v; setTab('well'); });
   seg('prof-mode', v => { state.wellMode = v; setTab('prof'); });
   seg('prof-view', setProfV);
@@ -1936,6 +2260,7 @@ async function init() {
   $('#sens-run').addEventListener('click', runSens);
   $('#fam-run').addEventListener('click', runFam);
   $('#fam-key').addEventListener('change', famDefaults);
+  initPanel();
   initNotes();
   setFavicon();
   initZoom();

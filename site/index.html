@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Мехдобыч: стенд мехдобычи</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=0.21.1">
-<script src="palette.js?v=0.21.1"></script>
+<link rel="stylesheet" href="fonts.css?v=0.22.1">
+<link rel="stylesheet" href="style.css?v=0.22.1">
+<script src="palette.js?v=0.22.1"></script>
 </head>
 <body>
 <header class="top">
@@ -18,37 +19,54 @@
     </div>
   </div>
   <nav class="tabs" id="tabs">
-    <button data-tab="pvt"><b>1</b> Флюид</button>
-    <button data-tab="well"><b>2</b> Конструкция</button>
-    <button data-tab="temp"><b>3</b> Температура</button>
-    <i class="tab-sep" aria-hidden="true"></i>
-    <button data-tab="natural" class="on"><b>4</b> Скважина: IPR и VLP</button>
-    <button data-tab="choke"><b>5</b> Штуцер</button>
-    <i class="tab-sep" aria-hidden="true"></i>
-    <button data-tab="esp"><b>6</b> Насос (ЭЦН)</button>
-    <button data-tab="sep"><b>7</b> Сепарация</button>
-    <button data-tab="bench"><b>8</b> Анализ ЭЦН</button>
-    <button data-tab="motor"><b>9</b> ПЭД и кабель</button>
-    <button data-tab="ann"><b>10</b> Затруб</button>
-    <i class="tab-sep" aria-hidden="true"></i>
-    <button data-tab="prof" title="Профили по глубине и чувствительность дебита к параметрам"><b>11</b> Разбор режима</button>
+    <div class="tab-group"><span class="tab-cap">Исходные данные</span><div class="tab-row">
+      <button data-tab="pvt"> Флюид</button>
+      <button data-tab="well"> Конструкция</button>
+      <button data-tab="temp"> Температура</button>
+    </div></div>
+    <div class="tab-group"><span class="tab-cap">Работа скважины</span><div class="tab-row">
+      <button data-tab="natural" class="on"> Скважина: IPR и VLP</button>
+      <button data-tab="choke"> Штуцер</button>
+    </div></div>
+    <div class="tab-group"><span class="tab-cap">Насосная установка</span><div class="tab-row">
+      <button data-tab="esp"> Насос (ЭЦН)</button>
+      <button data-tab="sep"> Сепарация</button>
+      <button data-tab="bench"> Анализ ЭЦН</button>
+      <button data-tab="motor"> ПЭД и кабель</button>
+      <button data-tab="ann"> Затруб</button>
+    </div></div>
+    <div class="tab-group"><span class="tab-cap">Итог</span><div class="tab-row">
+      <button data-tab="prof" title="Профили по глубине и чувствительность дебита к параметрам"> Разбор режима</button>
+    </div></div>
   </nav>
+  <div class="tab-pick" id="tab-pick">
+    <button type="button" data-step="-1" aria-label="Предыдущий раздел" title="Предыдущий раздел">‹</button>
+    <select id="tab-sel" aria-label="Раздел стенда"></select>
+    <button type="button" data-step="1" aria-label="Следующий раздел" title="Следующий раздел">›</button>
+  </div>
   <div class="status" id="status"><span class="dot"></span><span id="status-text">готов</span></div>
 </header>
 
 <div class="layout">
   <aside class="side" id="side">
-    <div class="preset">
-      <div class="preset-head"><label for="preset">Скважина</label><button type="button" class="notes-hide" id="side-hide" title="Свернуть панель параметров: графикам будет больше места">Скрыть</button></div>
-      <div class="preset-row">
+    <div class="side-top">
+      <div class="preset">
+        <div class="preset-head"><label for="preset">Скважина</label>
+          <span class="hist"><button type="button" id="undo" disabled aria-label="Отменить"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 2.8 6.2 6 9.4M3 6.2h6.2a3.6 3.6 0 0 1 0 7.2H6.4"/></svg></button><button type="button" id="redo" disabled aria-label="Вернуть"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3 3.2 3.2L10 9.4M13 6.2H6.800a3.600 3.600 0 0 0 0 7.200h2.800"/></svg></button></span>
+          <button type="button" class="notes-hide" id="side-hide" title="Свернуть панель параметров: графикам будет больше места">Скрыть</button></div>
         <select id="preset"></select>
-        <button id="reset" class="ghost" title="Вернуть параметры выбранной скважины">Сброс</button>
+        <div class="diff-row"><button type="button" id="diff" aria-expanded="false" aria-controls="diff-list"></button><button type="button" id="reset" title="Вернуть все параметры выбранной скважины">Сбросить</button></div>
       </div>
-      <p id="preset-note" class="note"></p>
+      <div class="diff-list hidden" id="diff-list"></div>
+      <div class="nav-head" id="nav-head"><span>Что меняем</span><button type="button" id="nav-all"></button></div>
+      <nav class="side-nav" id="side-nav" aria-label="Группы параметров"></nav>
     </div>
-    <div id="controls"></div>
-    <p class="foot" id="foot"></p>
-    <button type="button" class="side-rail" id="side-rail" title="Показать параметры скважины"><span class="nr-arrow" aria-hidden="true">›</span><span>Параметры</span><span class="sr-name" id="side-rail-name"></span></button>
+    <div class="side-body" id="side-body">
+      <p id="preset-note" class="note"></p>
+      <div id="controls"></div>
+      <p class="foot" id="foot"></p>
+    </div>
+    <button type="button" class="side-rail" id="side-rail" title="Показать параметры скважины"><span class="nr-arrow" aria-hidden="true">›</span><span>Параметры</span></button>
   </aside>
 
   <main class="main">
@@ -628,7 +646,7 @@
         <div class="seg an-view" title="Один режим вдоль ствола или как дебит меняется от параметров"><button type="button" data-tab="prof">По глубине</button><button type="button" data-tab="sens">Чувствительность</button></div>
         <span class="strip-text">как дебит меняется, если двигать параметры скважины</span>
       </div>
-      <div class="card">
+      <div class="card s-tor">
         <div class="card-head">
           <h2>Торнадо: что сильнее всего двигает дебит</h2>
           <div class="card-tools">
@@ -643,7 +661,7 @@
         <p class="hint">Каждый параметр по очереди отклоняется вниз (синий) и вверх (оранжевый), остальные остаются как в панели слева. Обводнённость меняется в процентных пунктах.</p>
         <div id="ch-tornado" class="placeholder">Нажмите «Построить».</div>
       </div>
-      <div class="card">
+      <div class="card s-fam">
         <div class="card-head">
           <h2>Семейство кривых</h2>
           <div class="card-tools">
@@ -660,7 +678,7 @@
           <div id="ch-fam-q"></div>
         </div>
       </div>
-      <div class="card"><div class="card-head"><h2>Что попробовать</h2></div>
+      <div class="card s-tips"><div class="card-head"><h2>Что попробовать</h2></div>
         <ol class="tips">
           <li>Назовите три параметра, которые сильнее всего влияют на дебит фонтанной скважины. Тот же ли список для ЭЦН?</li>
           <li>Почему для ЭЦН диаметр НКТ почти ничего не решает, а для фонтана решает?</li>
@@ -678,11 +696,13 @@
             <div class="card-head">
               <h2>Конструкция скважины</h2>
               <div class="card-tools">
+                <button type="button" class="anim-btn" id="well-anim"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="a-pause" d="M5.5 3.5v9M10.5 3.5v9"/><path class="a-play" d="M5 3.2 12.4 8 5 12.8Z"/></svg></button>
                 <div class="seg" id="well-mode"><button data-v="natural" class="on">Фонтан</button><button data-v="esp">ЭЦН</button></div>
               </div>
             </div>
+            <div class="flow-key" id="well-flow" aria-live="off"></div>
             <div class="ch" id="ch-well"></div>
-            <p class="hint tight">Глубины в масштабе. Диаметры и длина насосной установки показаны условно.</p>
+            <p class="hint tight">Глубины в масштабе; диаметры, насос и размер пузырей условные. Режимы течения: модель Ансари для вертикальной трубы.</p>
           </div>
           <div class="card">
             <div class="card-head"><h2>Давление по стволу</h2></div>
@@ -697,8 +717,8 @@
     </section>
   </main>
 </div>
-<script src="local.js?v=0.21.1" data-v="0.21.1"></script>
-<script src="chart.js?v=0.21.1"></script>
-<script src="app.js?v=0.21.1"></script>
+<script src="local.js?v=0.22.1" data-v="0.22.1"></script>
+<script src="chart.js?v=0.22.1"></script>
+<script src="app.js?v=0.22.1"></script>
 </body>
 </html>
