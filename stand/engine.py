@@ -774,8 +774,7 @@ def flow_map(pipe: Pipe, feed: Feed, corr: int, d_mm: float, p: float, t: float)
 
     Режим в каждой ячейке определяет та же функция градиента unfpy, что считает ствол (отдельной формулы границ нет).
     """
-    if corr not in (0, 1):
-        return None
+    corr = 1   # режимы всегда по Ансари: у Беггса-Брилла своя карта для горизонтальной трубы, у Хагедорна-Брауна режимов нет
     g = pipe.calc_grad(0.0, max(p, 1.0), t)  # после вызова feed посчитан при p и t
     kw = dict(d_m=d_mm / 1000.0, theta_deg=float(g.theta_deg), eps_m=float(g.roughness_m), mu_liq_cp=float(pipe._mu_liq_cP()),
               mu_gas_cp=float(feed.mu_gas_cP), sigma_l_Nm=float(feed.sigma_liq_Nm), rho_liq_kgm3=float(feed.rho_liq_rc_kgm3),
@@ -827,7 +826,7 @@ def pipe_profile(feed: Feed, length: float, d_mm: float, p_top: float, t_top: fl
         out['gas'].append(gf)
         out['hl'].append(hl)
         out['t'].append(float(t))
-        out['fpat'].append(_regime_code(corr, float(g.fpat), gf))
+        out['fpat'].append(_regime_code(1, float(g.fpat), gf) if corr == 1 else _ansari_code(pipe, feed, g, d_mm, p, gf))
         out['vsl'].append(float(g.v_sl_msec))
         out['vsg'].append(float(g.v_sg_msec) if gf > 1e-9 else 0.0)
         out['dpg'].append(float(g.dpdl_g_atmm) * 100.0)  # атм на 100 м
@@ -843,11 +842,11 @@ def pipe_profile(feed: Feed, length: float, d_mm: float, p_top: float, t_top: fl
     return out
 
 
-# Режимы течения. У Беггса-Брилла это карта для горизонтальной трубы (по ней выбирается формула для доли жидкости),
-# у Ансари настоящие режимы вертикального потока, Хагедорн-Браун режимы не различает.
+# Режимы течения показываем всегда по механистической модели Ансари: это режимы вертикального потока.
+# У Беггса-Брилла режим выбирается по карте для горизонтальной трубы и служит только для выбора формулы доли жидкости
+# (так и в unfpy, и в Unifloc VBA 7.61), у Хагедорна-Брауна режимов нет.
 REGIMES = {
     'liq': ('без свободного газа', '#2459c9'),
-    'bb0': ('расслоённый', '#7ab648'), 'bb1': ('прерывистый', '#e0a100'), 'bb2': ('распределённый', '#22a39f'), 'bb3': ('переходный', '#8e2f8a'),
     'an102': ('пузырьковый', '#22a39f'), 'an104': ('дисперсно-пузырьковый', '#2d8fd2'), 'an103': ('пробковый', '#e0a100'),
     'an105': ('кольцевой', '#c9352b'), 'an101': ('газ', '#c9352b'),
     'na': ('не определён', '#8b96a3'),
@@ -858,11 +857,25 @@ def _regime_code(corr: int, fpat: float, gas_frac: float) -> str:
     if gas_frac <= 1e-6:
         return 'liq'
     k = int(round(fpat))
-    if corr == 0:
-        return f'bb{k}' if f'bb{k}' in REGIMES else 'na'
     if corr == 1:
         return 'liq' if k == 100 else (f'an{k}' if f'an{k}' in REGIMES else 'na')
     return 'na'
+
+
+def _ansari_code(pipe: Pipe, feed: Feed, g, d_mm: float, p: float, gas_frac: float) -> str:
+    """Режим течения по модели Ансари при местных давлении, температуре и расходах, когда градиент считает другая корреляция.
+    feed уже посчитан при этих p и t (сразу после pipe.calc_grad), g: ответ pipe.calc_grad в этой точке."""
+    if gas_frac <= 1e-6:
+        return 'liq'
+    try:
+        r = calc_gradient(1, d_m=d_mm / 1000.0, theta_deg=float(g.theta_deg), eps_m=float(g.roughness_m),
+                          ql_rcm3day=float(feed.q_liq_rcm3day), qg_rcm3day=float(feed.q_gas_rcm3day),
+                          mu_liq_cp=float(pipe._mu_liq_cP()), mu_gas_cp=float(feed.mu_gas_cP), sigma_l_Nm=float(feed.sigma_liq_Nm),
+                          rho_liq_kgm3=float(feed.rho_liq_rc_kgm3), rho_gas_kgm3=float(feed.rho_gas_rc_kgm3),
+                          p_atma=float(max(p, 1.0)), calibr_grav=1.0, calibr_fric=1.0)
+        return _regime_code(1, float(tuple(r)[7]), gas_frac)
+    except Exception:
+        return 'na'
 
 
 def _profile_extras(c: Case, prof: dict) -> None:
@@ -879,9 +892,9 @@ def _profile_extras(c: Case, prof: dict) -> None:
         if segs:
             segs[-1]['h1'] = top
         segs.append({'code': code, 'name': REGIMES[code][0], 'color': REGIMES[code][1], 'h0': top, 'h1': h[-1]})
-    has_reg = c.corr in (0, 1)
-    prof['regimes'] = segs if has_reg else []
-    prof['regime_src'] = {0: 'карта Беггса-Брилла', 1: 'Ансари'}.get(c.corr, '')
+    has_reg = True   # режимы всегда по Ансари, при любой корреляции градиента
+    prof['regimes'] = segs
+    prof['regime_src'] = 'Ансари' if c.corr == 1 else 'по модели Ансари'
     prof['t_line'] = {'h': [0.0, c.h_perf], 't': [c.t_top, c.t_res]}
     prof['t_calc'] = c.t_model == 1
     notes = []
@@ -904,11 +917,10 @@ def _profile_extras(c: Case, prof: dict) -> None:
                                                f'На устье газ занимает {prof["gas"][0] * 100:.0f}% объёма потока.'})
     if has_reg and any(sg['code'] != 'liq' for sg in segs):
         chain = ', '.join(f'{sg["name"]} ({rnd(sg["h0"])}–{rnd(sg["h1"])} м)' for sg in segs)
-        tail = (' Это карта для горизонтальной трубы: по ней корреляция выбирает формулу для доли жидкости, а не описывает картину в вертикальном стволе.'
-                if c.corr == 0 else '')
+        tail = ('' if c.corr == 1 else ' Режимы определены по модели Ансари при тех же давлении, температуре и расходах, а доля жидкости '
+                'и градиент считаются выбранной корреляцией: у Беггса-Брилла своя карта режимов построена для горизонтальной трубы, '
+                'у Хагедорна-Брауна режимов нет.')
         notes.append({'level': 'info', 'text': f'Режим течения сверху вниз ({prof["regime_src"]}): {chain}.{tail}'})
-    elif not has_reg:
-        notes.append({'level': 'info', 'text': 'Корреляция Хагедорна-Брауна режимы течения не различает. Чтобы увидеть режимы, выберите Ансари или Беггса-Брилла.'})
     # из чего складывается перепад
     hh = np.array(h)
     secs = [(0, nt), (nt, len(h))] if nt else [(0, len(h))]

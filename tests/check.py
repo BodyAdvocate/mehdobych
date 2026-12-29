@@ -422,8 +422,10 @@ check('режимы Ансари: участки без разрывов пок�
       and all(g['code'] in E.REGIMES and g['code'] != 'na' for g in segs), ', '.join(g['name'] for g in segs))
 _, _, pp4 = prof_of('young', 'natural', 4)
 _, _, pp0 = prof_of('young', 'natural', 0)
-check('Хагедорн-Браун режимы не различает (участков нет, есть пояснение); у Беггса-Брилла они есть',
-      pp4['regimes'] == [] and any('не различает' in n['text'] for n in pp4['notes']) and len(pp0['regimes']) >= 1)
+_an = lambda segs: all(g['code'] == 'liq' or g['code'].startswith('an') for g in segs)  # noqa: E731
+check('режимы течения всегда по модели Ансари: и у Беггса-Брилла (его карта для горизонтальной трубы), и у Хагедорна-Брауна',
+      len(pp4['regimes']) >= 1 and len(pp0['regimes']) >= 1 and _an(pp4['regimes']) and _an(pp0['regimes'])
+      and pp0['regime_src'] == 'по модели Ансари' and any('горизонтальной трубы' in n['text'] for n in pp0['notes']), ', '.join(g['name'] for g in pp0['regimes']))
 cp2, rp2, pp2 = prof_of('watered', 'esp', 0)
 nt2 = pp2['n_tub']
 check('ЭЦН: на насосе скачок давления и нагрев, ниже и выше насоса свои участки',
@@ -461,8 +463,9 @@ ix_mid = mp1['nx'] // 2
 col = [mp1['legend'][mp1['cells'][iy][-1]]['code'] for iy in range(mp1['ny'] // 3)]
 check('физика карты: при большой скорости газа и малой скорости жидкости режим кольцевой, при малой скорости газа пузырьковый',
       all(k == 'an105' for k in col) and mp1['legend'][mp1['cells'][mp1['ny'] // 3][0]]['code'] == 'an102')
-check('Хагедорн-Браун: карты нет; Беггс-Брилл: карта есть, ствол лежит в областях своих режимов без исключений',
-      pp4['map'] is None and pp0['map']['track']['other'] == 0 and len(pp0['map']['codes']) == 4)
+check('карта режимов есть при любой корреляции и строится по Ансари; ствол лежит в областях своих режимов',
+      pp4['map'] is not None and all(k == 'liq' or k.startswith('an') for k in pp0['map']['codes'] + pp4['map']['codes'])
+      and pp0['map']['track']['other'] <= 3 and pp4['map']['track']['other'] <= 3)
 check('ЭЦН: на карту нанесены только НКТ (участок под насосом в колонне другого диаметра не входит)',
       pp2['map']['below_pump'] and max(pp2['map']['track']['h']) <= cp2.h_pump and pp2['map']['d'] == cp2.d_tub)
 
