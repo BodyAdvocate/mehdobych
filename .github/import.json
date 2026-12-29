@@ -1,4 +1,6 @@
 {
   "version": "0.22.2",
-  "sha256": "28dc5eb4edbaf527490b6902ae32b78cadb056b0c66a491f5cb12aed181c0489"
+  "sha256": "28dc5eb4edbaf527490b6902ae32b78cadb056b0c66a491f5cb12aed181c0489",
+  "unfpy_rev": "682265d25c572f36d73296ff2ac0806d4bedc8c2",
+  "apply": true
 }
