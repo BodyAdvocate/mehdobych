@@ -74,7 +74,26 @@ H_INTAKE = 0.1  # высота приёмной сетки, м (значение
 CALIBR_LI = 2.0  # множитель характерного размера пузырька в механистической модели (как в CWellSeparation)
 
 # температура потока по стволу
-T_MODELS = {0: 'Линейная (задана на устье)', 1: 'Расчётная (теплообмен с породой)'}
+# Модели температуры: как TEMP_CALC_METHOD в Unifloc VBA (u7_const) и TempCalcMethod в unfpy.
+# Номера стенда сохранены (1 = расчётная, как было), в списке модели идут от простой к сложной.
+#   0 = StartEndTemp: от пластовой на забое до заданной на устье по прямой
+#   2 = GeoGradTemp: поток имеет температуру породы на каждой глубине (геотерма от поверхности до пласта)
+#   1 = AmbientTemp: теплообмен с породой по Хасану-Кабиру (CAmbientFormation)
+# LengthTemp (по длине ствола) для вертикальной скважины совпадает с StartEndTemp, отдельно не выведена.
+T_MODELS = {0: 'Линейная (задана на устье)', 2: 'По геотерме (поток = порода)', 1: 'Расчётная (теплообмен с породой)'}
+# Теплофизика для расчётной модели: значения по умолчанию из CAmbientFormation.Class_Initialize (Unifloc VBA 7.61).
+# Те же параметры VBA принимает в encode_t_model (кроме плотности породы: её VBA снаружи не меняет, в unfpy она есть).
+HEAT_PROPS = {  # ключ стенда: (атрибут AmbientFormation в unfpy, значение по умолчанию, мин, макс)
+    'k_form': ('therm_cond_form_WmC', 2.4252, 0.3, 8.0),
+    'c_form': ('sp_heat_form_JkgC', 200.0, 50.0, 2500.0),
+    'rho_form': ('density_form_kgm3', 4000.0, 1500.0, 5000.0),
+    'k_cem': ('therm_cond_cement_WmC', 6.965, 0.2, 10.0),
+    'k_tub': ('therm_cond_tubing_WmC', 32.0, 5.0, 60.0),
+    'k_cas': ('therm_cond_casing_WmC', 32.0, 5.0, 60.0),
+    'h_liq': ('ht_casing_liquid_Wm2C', 200.0, 5.0, 1000.0),
+    'h_gas': ('ht_casing_gas_Wm2C', 10.0, 0.5, 100.0),
+    'h_conv': ('ht_fluid_Wm2C', 200.0, 10.0, 2000.0),
+}
 
 CORRELATIONS = {
     0: 'Беггс-Брилл',
@@ -142,9 +161,19 @@ class Case:
     u_surf: float = 0.0  # напряжение на устье (выход трансформатора), В (0 = чтобы на двигателе было расчётное)
     cable_s: int = 16  # сечение жилы кабеля, мм2
     # температура потока (вкладка «Температура»)
-    t_model: int = 0  # 0 = линейно между пластовой и устьевой (как было), 1 = расчёт теплообмена с породой, как в Unifloc
+    t_model: int = 1  # 1 = теплообмен с породой (по умолчанию с v0.22.4), 0 = линейно между пластовой и устьевой, 2 = по геотерме
     t_amb: float = 10.0  # температура породы у поверхности, °C (нужна расчётной модели)
     t_days: float = 10.0  # сколько суток скважина работает после запуска (нужно расчётной модели)
+    # теплофизика породы и скважины (только расчётной модели), по умолчанию как в Unifloc VBA
+    k_form: float = 2.4252  # теплопроводность породы, Вт/м/°C
+    c_form: float = 200.0  # удельная теплоёмкость породы, Дж/кг/°C
+    rho_form: float = 4000.0  # плотность породы, кг/м3
+    k_cem: float = 6.965  # теплопроводность цемента, Вт/м/°C
+    k_tub: float = 32.0  # теплопроводность стали НКТ, Вт/м/°C
+    k_cas: float = 32.0  # теплопроводность стали колонны, Вт/м/°C
+    h_liq: float = 200.0  # теплоотдача через затруб с жидкостью, Вт/м2/°C
+    h_gas: float = 10.0  # теплоотдача через затруб с газом, Вт/м2/°C
+    h_conv: float = 200.0  # теплоотдача от потока к стенке трубы, Вт/м2/°C
 
     @property
     def gamma_oil(self) -> float:
@@ -245,17 +274,29 @@ class Case:
         if self.cable_s not in (10, 16, 25, 35):
             self.cable_s = 16
         if self.t_model not in T_MODELS:
-            self.t_model = 0
+            self.t_model = 1
         self.t_amb = cl(self.t_amb, -5.0, 40.0)
         self.t_days = cl(self.t_days, 0.02, 3650.0)
+        for k, (_, _, lo, hi) in HEAT_PROPS.items():
+            setattr(self, k, cl(getattr(self, k), lo, hi))
 
     def to_dict(self) -> dict:
         return asdict(self)
 
     @property
     def t_top(self) -> float:
-        """Верхняя точка геотермы: заданная температура на устье или, в расчётной модели, температура породы у поверхности."""
-        return self.t_amb if self.t_model == 1 else self.t_wh
+        """Верхняя точка геотермы: заданная температура на устье или, в расчётной и геотермической моделях, температура породы у поверхности."""
+        return self.t_amb if self.t_model in (1, 2) else self.t_wh
+
+    @property
+    def t_wh_set(self) -> float:
+        """Температура на устье без расчёта теплообмена: задана (линейная модель) или равна породе у поверхности (по геотерме)."""
+        return self.t_amb if self.t_model == 2 else self.t_wh
+
+    @property
+    def heat_props(self) -> dict:
+        """Теплофизика для AmbientFormation (имена атрибутов unfpy)."""
+        return {attr: float(getattr(self, k)) for k, (attr, *_r) in HEAT_PROPS.items()}
 
     def t_at(self, h: float) -> float:
         """Геотерма: линейно от устья до пласта."""
@@ -435,7 +476,7 @@ def calc_pvt(c: Case, n: int = 70, temps: list | None = None, comp: bool = False
         shown = sorted({t_pvt(c, t) for t in req})  # набор Маккейна: кривые ниже 16 °C совпали бы с кривой при 16 °C
         pairs = [(f't{i}', t) for i, t in enumerate(shown)]
     else:
-        t_wh = t_pvt(c, c.t_wh)
+        t_wh = t_pvt(c, c.t_wh_set)
         pairs = [('res', c.t_res)] + ([('wh', t_wh)] if abs(t_wh - c.t_res) >= 1.0 else [])
     curves = []
     for tid, t in pairs:
@@ -455,7 +496,7 @@ def calc_pvt(c: Case, n: int = 70, temps: list | None = None, comp: bool = False
     res = {'mode': 'pvt', 'case': c.to_dict(), 'summary': summ, 'p_max': p_max, 'curves': curves, 'req_temps': req,
            'ref': {k: ref[k] for k in ('t', 'pb', 'p_gas_limit', 'p_gas_lock')},
            'gas_limit': gas_limit_frac(c.gas_model), 'gas_lock': gas_lock_frac(c.gas_model), 'gas_model': GAS_MODELS[c.gas_model],
-           't_clamped': c.pvt_corr == 1 and min([c.t_wh] + (req or [])) < T_MCCAIN_MIN}
+           't_clamped': c.pvt_corr == 1 and min([c.t_wh_set] + (req or [])) < T_MCCAIN_MIN}
     res['messages'] = _messages_fluid(c, res)
     if comp and feed1 is None:
         res['comp'] = {'on': False}
@@ -692,7 +733,7 @@ def _mass_rate(feed: Feed) -> float:
 
 def heat_env(c: 'Case', h_pump: float | None = None, h_dyn: float | None = None, days: float | None = None) -> heat.Env:
     """Окружение для расчёта температуры. Без насоса поток до устья идёт по НКТ, а затруб считается заполненным газом."""
-    return heat.Env(c.t_amb, c.t_res, c.h_perf, c.d_tub, c.d_cas, c.t_days if days is None else days, h_pump, h_dyn)
+    return heat.Env(c.t_amb, c.t_res, c.h_perf, c.d_tub, c.d_cas, c.t_days if days is None else days, h_pump, h_dyn, props=c.heat_props)
 
 
 def pipe_up_heat(feed: Feed, length: float, d_mm: float, p_bot: float, t_bot: float, corr: int, env: heat.Env,
@@ -1011,7 +1052,7 @@ CHOKE_PIPE_MM = 70.0  # диаметр трубы до и после штуце�
 def choke_state(c: Case, q: float, feed: Feed | None = None, d_mm: float | None = None, t_wh: float | None = None) -> dict:
     """Штуцер при дебите q: давление до него (буферное) при линейном давлении c.p_line и режим истечения."""
     d = c.choke_d if d_mm is None else d_mm
-    t_wh = c.t_wh if t_wh is None else t_wh
+    t_wh = c.t_wh_set if t_wh is None else t_wh
     f = (feed if feed is not None else make_feed(c, q)).clone()
     try:
         ch = choke_mod.Choke(f, d, CHOKE_PIPE_MM)
@@ -1067,7 +1108,7 @@ def vlp_natural(c: Case, q: float) -> float:
     """Требуемое забойное давление для подъёма дебита q по НКТ до устья с давлением p_wh."""
     if c.t_model == 1:
         return nat_heat(c, q)['p_wf']
-    return pipe_down(make_feed(c, q), c.h_perf, c.d_tub, wh_pressure(c, q), c.t_wh, c.t_res, c.corr)
+    return pipe_down(make_feed(c, q), c.h_perf, c.d_tub, wh_pressure(c, q), c.t_wh_set, c.t_res, c.corr)
 
 
 def rate_grid(q_max: float, n: int = 24) -> np.ndarray:
@@ -1143,8 +1184,8 @@ def calc_natural(c: Case, n: int = 24, with_profile: bool = True) -> dict:
             'drawdown': c.p_res - op['p_wf'],
             'q_rel': q / q_aof if q_aof > 0 else 0.0,
         }
-        t_top = nat_heat(c, q)['tt'] if c.t_model == 1 else c.t_wh
-        t_wh = t_top.top if c.t_model == 1 else c.t_wh
+        t_top = nat_heat(c, q)['tt'] if c.t_model == 1 else c.t_wh_set
+        t_wh = t_top.top if c.t_model == 1 else c.t_wh_set
         res['op']['t_wh'] = t_wh
         res['op']['t_wf'] = t_inflow(c, q, pb)
         if with_profile:
@@ -1607,7 +1648,7 @@ def esp_chain_up(c: Case, q: float, p_wf: float) -> dict | None:
         p_wh, tt_tub = pipe_up_heat(sep['feed'].clone(), c.h_pump, c.d_tub, p_dis, t_dis, c.corr, heat_env(c, c.h_pump, h_lev))
         t_wh = tt_tub.top
     else:
-        t_wh = c.t_wh + (t_dis - t_pump)
+        t_wh = c.t_wh_set + (t_dis - t_pump)
         p_wh = pipe_up(sep['feed'].clone(), c.h_pump, c.d_tub, p_dis, t_wh, t_dis, c.corr)
     return {
         'q': q,
@@ -1771,8 +1812,8 @@ def _settle(c: Case, q: float, pb: float) -> dict | None:
                                    heat_env(c, c.h_pump, up['h_lev']))
         up.update({'_tt_tub': tt, 't_wh': tt.top, 'p_wh_need': wh_pressure(c, q, feed, t_wh=tt.top)})
     else:
-        p_dis = pipe_down(feed.clone(), c.h_pump, c.d_tub, up['p_wh_need'], c.t_wh, up['t_int'], c.corr)
-        up['t_wh'] = c.t_wh
+        p_dis = pipe_down(feed.clone(), c.h_pump, c.d_tub, up['p_wh_need'], c.t_wh_set, up['t_int'], c.corr)
+        up['t_wh'] = c.t_wh_set
     f_dis = feed.clone()
     f_dis.calc(max(p_dis, P_MIN), up['t_int'])
     up.update({
@@ -1839,7 +1880,7 @@ def calc_esp(c: Case, n: int = 15, with_profile: bool = True) -> dict:
         """Значения кривых в одной точке. Узел на насосе: приток приносит на приём p_int, насос меняет
         давление на dp_pump (может и отнимать), а чтобы дойти до устья, на выкиде нужно p_dis_need."""
         t_d = up['t_dis']
-        t_top = up['_tt_tub'] if c.t_model == 1 else c.t_wh + (t_d - up['t_int'])
+        t_top = up['_tt_tub'] if c.t_model == 1 else c.t_wh_set + (t_d - up['t_int'])
         p_dis_need = pipe_down(up['_feed_pump'].clone(), c.h_pump, c.d_tub, up['p_wh_need'], t_top, t_d, c.corr)
         sep = up['sep']
         return {'dp_pump': up['p_dis'] - up['p_int'], 'dp_req': p_dis_need - up['p_int'], 'p_int': up['p_int'],
@@ -2005,7 +2046,7 @@ def _esp_profile(c: Case, q: float, up: dict) -> dict:
     """Профиль давления по стволу в рабочей точке: НКТ над насосом, скачок на насосе, ЭК под насосом."""
     t_pump, t_dis = up['t_int'], up['t_dis']
     hot = c.t_model == 1
-    tub = pipe_profile(up['_feed_pump'].clone(), c.h_pump, c.d_tub, up['p_wh'], up['_tt_tub'] if hot else c.t_wh + (t_dis - t_pump), t_dis,
+    tub = pipe_profile(up['_feed_pump'].clone(), c.h_pump, c.d_tub, up['p_wh'], up['_tt_tub'] if hot else c.t_wh_set + (t_dis - t_pump), t_dis,
                        c.corr, n=31, with_map=True)
     cas = pipe_profile(make_feed(c, q), c.h_perf - c.h_pump, c.d_cas, up['p_int'], up['_tt_cas'] if hot else t_pump, c.t_res, c.corr, n=11)
     prof = {'h': list(tub['l']) + [c.h_pump + v for v in cas['l']]}
@@ -2102,7 +2143,7 @@ def solve_natural(c: Case, pb: float | None = None, n: int = 14) -> dict | None:
     if not stable:
         return None
     q = max(stable)
-    return {'q': q, 'p_wf': ipr_pwf(q, c.p_res, pb, c.pi, c.fw), 't_wh': nat_heat(c, q)['t_wh'] if c.t_model == 1 else c.t_wh,
+    return {'q': q, 'p_wf': ipr_pwf(q, c.p_res, pb, c.pi, c.fw), 't_wh': nat_heat(c, q)['t_wh'] if c.t_model == 1 else c.t_wh_set,
             't_wf': t_inflow(c, q, pb)}
 
 
@@ -2596,6 +2637,15 @@ PARAMS = [
     ('t_wh', 'Температура на устье', '°C', 0, 60, 1, 'Флюид', None, None),
     ('t_amb', 'Температура породы у поверхности', '°C', -5, 40, 1, 'Скважина', None, None),
     ('t_days', 'Время работы после запуска', 'сут', 0.5, 365, 0.5, 'Скважина', None, None),
+    ('k_form', 'Теплопроводность породы', 'Вт/м/°C', 0.5, 6, 0.05, 'Скважина', None, None),
+    ('c_form', 'Теплоёмкость породы', 'Дж/кг/°C', 100, 2000, 10, 'Скважина', None, None),
+    ('rho_form', 'Плотность породы', 'кг/м³', 1800, 4500, 50, 'Скважина', None, None),
+    ('k_cem', 'Теплопроводность цемента', 'Вт/м/°C', 0.3, 8, 0.05, 'Скважина', None, None),
+    ('k_tub', 'Теплопроводность стали НКТ', 'Вт/м/°C', 10, 60, 1, 'Скважина', None, None),
+    ('k_cas', 'Теплопроводность стали колонны', 'Вт/м/°C', 10, 60, 1, 'Скважина', None, None),
+    ('h_liq', 'Теплоотдача через затруб с жидкостью', 'Вт/м²/°C', 10, 800, 5, 'Скважина', None, None),
+    ('h_gas', 'Теплоотдача через затруб с газом', 'Вт/м²/°C', 1, 60, 0.5, 'Скважина', None, None),
+    ('h_conv', 'Теплоотдача от потока к стенке', 'Вт/м²/°C', 20, 1500, 10, 'Скважина', None, None),
     ('p_wh', 'Устьевое давление', 'атм', 2, 60, 1, 'Скважина', 'rel', None),
     ('choke_d', 'Диаметр штуцера', 'мм', 2, 30, 0.5, 'Скважина', None, None),
     ('p_line', 'Линейное давление', 'атм', 1, 60, 1, 'Скважина', None, None),
@@ -2816,7 +2866,7 @@ CHOKE_D_SHOW = 8.0  # диаметр для графиков, пока штуц�
 def _wellhead_avail(c: Case, q: float, pb: float) -> tuple:
     """Давление и температура, с которыми поток дебита q приходит на устье: от пласта вверх (приток, труба, насос)."""
     p_wf = ipr_pwf(q, c.p_res, pb, c.pi, c.fw)
-    t = c.t_wh
+    t = c.t_wh_set
     if p_wf <= P_MIN:
         return None, t
     try:
@@ -2829,7 +2879,7 @@ def _wellhead_avail(c: Case, q: float, pb: float) -> tuple:
             p, tt = pipe_up_heat(make_feed(c, q), c.h_perf, c.d_tub, p_wf, t_inflow(c, q, pb), c.corr, heat_env(c))
             t = tt.top
         else:
-            p = pipe_up(make_feed(c, q), c.h_perf, c.d_tub, p_wf, c.t_wh, c.t_res, c.corr)
+            p = pipe_up(make_feed(c, q), c.h_perf, c.d_tub, p_wf, c.t_wh_set, c.t_res, c.corr)
     except Exception:
         p = None
     return (float(p) if p is not None and math.isfinite(p) and p > 0.5 else None), float(t)
@@ -2880,7 +2930,7 @@ def calc_choke(c: Case, n: int = 14) -> dict:
     q_ref = (op or op_free or {}).get('q_liq') or 0.5 * q_aof
     p_u = wh['p_wh'] if (c.choke_d > 0 and op) else (dict(zip([r['d'] for r in reg], reg))[float(d_show)]['p_wh'] or c.p_wh)
     f_ref = _tub_feed(c, q_ref, op or op_free)
-    t_ref = (op or op_free or {}).get('t_wh', c.t_wh) if c.t_model == 1 else c.t_wh
+    t_ref = (op or op_free or {}).get('t_wh', c.t_wh_set) if c.t_model == 1 else c.t_wh_set
     ch = choke_mod.Choke(f_ref.clone(), d_show, CHOKE_PIPE_MM)
     char = {'p_u': float(p_u), 'd': d_show, 'ratio': [], 'q': []}
     for k in range(0, 41):
@@ -2961,7 +3011,7 @@ def _temp_state(c: Case, pb: float) -> dict:
         tt = nat_heat(c, q)['tt']
         h, t = [float(v) for v in tt.l], [float(v) for v in tt.t]
     else:
-        h, t = [0.0, c.h_perf], [c.t_wh, c.t_res]
+        h, t = [0.0, c.h_perf], [c.t_wh_set, c.t_res]
     if c.t_model == 1:  # ступенька у забоя: от температуры на забое до пластовой
         h, t = list(h) + [c.h_perf], list(t) + [c.t_res]
     out['prof'] = {'h': h, 't': t}
@@ -2972,8 +3022,8 @@ def calc_temp(c: Case, n: int = 13) -> dict:
     """Вкладка «Температура»: две модели рядом, температура на устье от дебита и от времени работы."""
     pb = bubble_point(c)
     q_aof = ipr_q(0.0, c.p_res, pb, c.pi, c.fw)
-    lin, hot = replace(c, t_model=0), replace(c, t_model=1)
-    v_lin, v_hot = _temp_state(lin, pb), _temp_state(hot, pb)
+    lin, geo, hot = replace(c, t_model=0), replace(c, t_model=2), replace(c, t_model=1)
+    v_lin, v_geo, v_hot = _temp_state(lin, pb), _temp_state(geo, pb), _temp_state(hot, pb)
     esp = c.lift == 'esp'
 
     def t_wh_at(cc: Case, q: float, p_wf: float | None = None):
@@ -3011,9 +3061,12 @@ def calc_temp(c: Case, n: int = 13) -> dict:
         env = heat_env(hot, c.h_pump if esp else None, 0.0)
         k = lambda u: 1.0 / (2.0 * math.pi / (cp * w) * (u * env.k_form / (env.k_form + u * env.td)))  # noqa: E731
         relax = {'gas': k(env.u_gas), 'liq': k(env.u_liq), 'cas': k(env.u_cas), 'w': w, 'cp': cp}
+    env0 = heat_env(hot, c.h_pump if esp else None, 0.0)
     res = {
         'mode': 'temp', 'case': c.to_dict(), 'lift': c.lift, 'fluid': fluid_summary(c), 'q_aof': q_aof, 'pb': pb,
-        'model': c.t_model, 'variants': [v_lin, v_hot], 'op': v_hot if c.t_model == 1 else v_lin,
+        'model': c.t_model, 'variants': [v_lin, v_geo, v_hot], 'op': {0: v_lin, 1: v_hot, 2: v_geo}[c.t_model],
+        'heat': {'u_cas': env0.u_cas, 'u_liq': env0.u_liq, 'u_gas': env0.u_gas, 'td': env0.td,
+                 'a_form': c.k_form / (c.rho_form * c.c_form)},
         'rock': {'h': [0.0, c.h_perf], 't': [c.t_amb, c.t_res]}, 'by_q': by_q, 'warm': warm, 'relax': relax,
         'h_pump': c.h_pump if esp else None,
     }
@@ -3032,14 +3085,20 @@ def _jt_txt(c: Case, hot: dict) -> str:
 
 def _messages_temp(c: Case, r: dict) -> list:
     m = []
-    lin, hot = r['variants']
+    lin, geo, hot = r['variants']
     esp = c.lift == 'esp'
-    cur, oth = (hot, lin) if c.t_model == 1 else (lin, hot)
+    cur, oth = (hot, lin) if c.t_model == 1 else ((geo, hot) if c.t_model == 2 else (lin, hot))
     if not hot['ok'] and not lin['ok']:
         m.append({'level': 'warn', 'text': 'Рабочей точки нет ни по одной модели температуры: ' + ('насос не поднимает жидкость до устья.' if esp else 'скважина не фонтанирует.')
                   + ' График «от дебита» показывает, какой была бы температура на устье.'})
+    elif c.t_model == 2:
+        txt = (f'Сейчас стенд считает по геотерме: поток на каждой глубине имеет температуру породы, на устье {c.t_amb:.0f} °C. '
+               'Это предел для очень малого дебита или долгого простоя: поток успевает остыть до породы.')
+        if hot['ok'] and geo['ok']:
+            txt += (f' По расчёту теплообмена на устье было бы {hot["t_wh"]:.0f} °C, а дебит {_ru(hot["q"])} м³/сут вместо {_ru(geo["q"])}.')
+        m.append({'level': 'info', 'text': txt + (' Нагрев в насосе добавляется к геотерме выше насоса.' if esp else '')})
     elif c.t_model == 0:
-        txt = (f'Сейчас стенд считает по линейной модели: на устье заданы {c.t_wh:.0f} °C, между устьем и пластом прямая. '
+        txt = (f'Сейчас стенд считает по линейной модели: на устье заданы {c.t_wh_set:.0f} °C, между устьем и пластом прямая. '
                'Это допущение: температура устья от дебита не зависит.')
         if hot['ok'] and lin['ok']:
             txt += (f' По расчёту теплообмена на устье было бы {hot["t_wh"]:.0f} °C, а дебит {_ru(hot["q"])} м³/сут вместо {_ru(lin["q"])}.'
@@ -3054,7 +3113,7 @@ def _messages_temp(c: Case, r: dict) -> list:
             txt += f' На устье получилось {hot["t_wh"]:.0f} °C.'
             if lin['ok']:
                 dq = hot['q'] - lin['q']
-                txt += (f' С линейной моделью ({c.t_wh:.0f} °C на устье) дебит был бы {_ru(lin["q"])} м³/сут: '
+                txt += (f' С линейной моделью ({c.t_wh_set:.0f} °C на устье) дебит был бы {_ru(lin["q"])} м³/сут: '
                         + ('практически тот же.' if abs(dq) < 0.25 else f'разница {"+" if dq >= 0 else "−"}{_ru(abs(dq))} м³/сут.'))
         m.append({'level': 'ok', 'text': txt})
     if hot['ok']:
@@ -3202,7 +3261,7 @@ def calc(c: Case) -> dict:
         res['messages'].append({'level': 'info', 'text': f'Штуцер {c.choke_d:g} мм: давление на устье не задано, а считается. '
                                 f'При этом дебите перед штуцером {w["p_wh"]:.1f} атм, за ним {c.p_line:.0f} атм'
                                 + (', истечение критическое.' if w['critical'] else '.')})
-    t_low = (res['op'] or {}).get('t_wh', c.t_amb) if c.t_model == 1 else c.t_wh
+    t_low = (res['op'] or {}).get('t_wh', c.t_amb) if c.t_model == 1 else c.t_wh_set
     if c.pvt_corr == 1 and t_low < T_MCCAIN_MIN:
         res['messages'].append({'level': 'info', 'text': f'Набор Маккейна не считается ниже {T_MCCAIN_MIN:.0f} °C: в верхней части ствола '
                                                           f'свойства флюида взяты как при {T_MCCAIN_MIN:.0f} °C.'})

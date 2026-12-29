@@ -6,7 +6,7 @@ const FAM_COLORS = PAL.fam;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const fmt = (v, d = 0) => (v == null || !isFinite(v)) ? '—' : v.toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d });
-const STORE = 'mehstend.v5';   // v5 с v0.22.2: по умолчанию Ансари; из v4 переносится всё, кроме корреляции потока
+const STORE = 'mehstend.v6';   // v6 с v0.22.4: по умолчанию расчётная температура; из v5 переносится всё, кроме модели температуры (из v4 ещё и без корреляции)
 const OIL = PAL.oil, WAT = PAL.water, GASC = PAL.gas;
 
 let META = null;
@@ -145,7 +145,7 @@ function setStatus(kind, text) {
 }
 
 /* ---------- панель параметров ---------- */
-const MOT = PAL.motor, CHK = PAL.plum, ANN = PAL.ann, TLIN = PAL.tLin, TCALC = PAL.bad;
+const MOT = PAL.motor, CHK = PAL.plum, ANN = PAL.ann, TLIN = PAL.tLin, TCALC = PAL.bad, TGEO = PAL.oil;
 const AM = [PAL.mid, ANN, PAL.tLin];  // цвета трёх моделей затруба
 const GROUPS = [   // tile и sub: плитка группы, её название и что внутри
   { name: 'Насос', tile: 'Насос', sub: 'ступени, частота', color: C.pump, items: ['sel:pump_id', 'stages', 'freq'], only: 'bench' },
@@ -173,9 +173,11 @@ const GROUPS = [   // tile и sub: плитка группы, её назван�
   { name: 'Условия на приёме', tile: 'На приёме', sub: 'давление, дебит', color: C.vlp, items: ['auto:b_pint', 'auto:b_q'], only: 'ann',
     note: 'Метка под названием переключает: взять из скважины или задать своё.' },
   { name: 'Теплообмен с породой', tile: 'Теплообмен', sub: 'модель, порода', color: TCALC, items: ['sel:t_model', 't_amb', 't_days'], only: 'temp',
-    note: 'Модель действует на весь стенд. Порода у поверхности и время работы нужны только расчётной модели.' },
+    note: 'Модель действует на весь стенд. Порода у поверхности нужна геотерме и расчётной модели, время работы только расчётной.' },
+  { name: 'Теплофизика породы и скважины', tile: 'Теплофизика', sub: 'порода, цемент, сталь', color: TCALC, items: ['k_form', 'c_form', 'rho_form', 'k_cem', 'k_tub', 'k_cas', 'h_liq', 'h_gas', 'h_conv'], only: 'temp',
+    note: 'Только для расчётной модели. По умолчанию значения Unifloc VBA (CAmbientFormation); плотность породы VBA снаружи не меняет.' },
   { name: 'Температура пласта и устья', tile: 'Температура', sub: 'в пласте и на устье', color: TLIN, items: ['t_res', 't_wh'], only: 'temp',
-    note: 'Температура на устье задаётся только в линейной модели.' },
+    note: 'Температура на устье задаётся только в линейной модели. По геотерме она равна породе у поверхности.' },
   { name: 'Пласт', tile: 'Пласт', sub: 'давление, приток', color: C.ipr, items: ['p_res', 'pi'], hide: 'pvt bench sep motor' },
   { name: 'Флюид', tile: 'Флюид', sub: 'вода, газ, нефть', color: PAL.ink3, items: ['fw', 'rsb', 'rho_oil', 'link:pvt'], hide: 'pvt' },
   { name: 'PVT-модель', tile: 'PVT-модель', sub: 'нефть, газ, вода', color: OIL, items: ['rho_oil', 'gamma_gas', 'rho_wat', 'rsb', 'sel:pvt_corr'], only: 'pvt' },
@@ -186,6 +188,7 @@ const GROUPS = [   // tile и sub: плитка группы, её назван�
   { name: 'Скважина', tile: 'Ствол и трубы', sub: 'глубина, НКТ, устье', color: C.vlp, items: ['h_perf', 'p_wh', 'link:choke', 'sel:d_tub', 'sel:d_cas', 'sel:corr'], hide: 'pvt bench sep motor ann' },
   { name: 'ЭЦН', tile: 'Насос ЭЦН', sub: 'ступени, частота', color: C.pump, esp: true, items: ['sel:pump_id', 'stages', 'freq', 'h_pump', 'sel:gas_sep', 'p_cas', 'link:ann', 'link:sep', 'link:bench'] },
 ];
+const HEAT_KEYS = ['k_form', 'c_form', 'rho_form', 'k_cem', 'k_tub', 'k_cas', 'h_liq', 'h_gas', 'h_conv'];
 const SELECTS = {
   d_tub: { label: 'Насосно-компрессорные трубы', opts: () => META.tubing.map(t => [t.d, t.name]), num: true },
   d_cas: { label: 'Эксплуатационная колонна', opts: () => META.casing.map(t => [t.d, t.name]), num: true },
@@ -331,8 +334,9 @@ function syncControls() {
       }
       if (key === 'p_wh') { const off = state.case.choke_d > 0; num.disabled = rng.disabled = off; row.classList.toggle('is-auto', off); }
       // вкладка «Температура»: поля, которые выбранной модели не нужны, видны, но выключены
-      if (key === 't_amb' || key === 't_days' || (key === 't_wh' && row.closest('.group').dataset.only === 'temp')) {
-        const off = (state.case.t_model === 1) === (key === 't_wh'); num.disabled = rng.disabled = off; row.classList.toggle('is-auto', off);
+      if (key === 't_amb' || key === 't_days' || HEAT_KEYS.includes(key) || (key === 't_wh' && row.closest('.group').dataset.only === 'temp')) {
+        const m = state.case.t_model, off = key === 't_wh' ? m !== 0 : key === 't_amb' ? m === 0 : m !== 1;
+        num.disabled = rng.disabled = off; row.classList.toggle('is-auto', off);
       }
       const rq = state.res[state.tab === 'sep' ? 'sep' : state.tab === 'motor' ? 'motor' : 'bench'];
       if (key === 'b_q' && rq) rng.max = Math.max(10, Math.ceil(rq.q_top));   // ползунок дебита под подачу выбранного насоса
@@ -1504,10 +1508,10 @@ function renderAnn() {
 function renderTemp() {
   const r = state.res.temp;
   if (!r) return;
-  const c = r.case, esp = r.lift === 'esp', [lin, hot] = r.variants, cur = r.model === 1 ? hot : lin, oth = r.model === 1 ? lin : hot;
-  const names = ['линейная', 'расчётная'], col = [TLIN, TCALC], W = m => (m === r.model ? 3 : 1.8);
+  const c = r.case, esp = r.lift === 'esp', [lin, geo, hot] = r.variants, cur = r.model === 1 ? hot : r.model === 2 ? geo : lin, oth = r.model === 1 ? lin : hot;
+  const names = ['линейная', 'расчётная', 'по геотерме'], col = [TLIN, TCALC, TGEO], W = m => (m === r.model ? 3 : 1.8);
   const v = (o, k) => (o && o.ok && o[k] != null ? o[k] : null);
-  let h = kpi('T на устье', v(cur, 't_wh'), '°C', 0, { cls: 'lead' + (cur.ok ? '' : ' bad'), sub: cur.ok ? (r.model === 1 ? 'расчёт теплообмена' : esp ? `задано ${fmt(c.t_wh)} + нагрев в насосе` : 'задано') : 'скважина не работает', title: 'Температура потока на устье по выбранной модели' });
+  let h = kpi('T на устье', v(cur, 't_wh'), '°C', 0, { cls: 'lead' + (cur.ok ? '' : ' bad'), sub: cur.ok ? (r.model === 1 ? 'расчёт теплообмена' : r.model === 2 ? (esp ? 'порода + нагрев в насосе' : 'как порода у поверхности') : esp ? `задано ${fmt(c.t_wh)} + нагрев в насосе` : 'задано') : 'скважина не работает', title: 'Температура потока на устье по выбранной модели' });
   h += kpi(r.model === 1 ? 'По линейной' : 'По расчётной', v(oth, 't_wh'), '°C', 0, { sub: oth.ok && cur.ok ? `разница ${fmt(Math.abs(oth.t_wh - cur.t_wh))} °C` : (oth.ok ? '' : 'точки нет'), title: 'Температура на устье по другой модели' });
   h += kpi('T пласта', c.t_res, '°C', 0, { sub: r.model === 1 && cur.ok ? `на забое ${fmt(cur.t_wf)} °C · ${fmt((c.t_res - c.t_amb) / c.h_perf * 100, 1)} °C/100 м` : `задана · геотерма ${fmt((c.t_res - c.t_amb) / c.h_perf * 100, 1)} °C/100 м`, title: 'Пластовая температура задаётся (вкладка «Флюид» или группа «Пласт и устье»). Геотерма: от породы у поверхности до пласта' });
   h += kpi('T на приёме', esp ? v(cur, 't_int') : null, '°C', 0, { sub: esp ? (r.model === 1 ? 'расчёт' : 'по прямой') : 'насоса нет' });
@@ -1518,13 +1522,13 @@ function renderTemp() {
   $('#kpi-temp').innerHTML = h;
   $('#kpi-temp').classList.add('k8');
   for (const e of $$('#temp-mode button')) e.classList.toggle('on', e.dataset.mode === r.lift);
-  $('#temp-cond').textContent = `в расчёте стенда: ${names[r.model]} модель` + (cur.ok ? ` · ${fmt(cur.q, 1)} м³/сут` : ' · рабочей точки нет');
+  $('#temp-cond').textContent = `в расчёте стенда: ${r.model === 2 ? 'модель по геотерме' : names[r.model] + ' модель'}` + (cur.ok ? ` · ${fmt(cur.q, 1)} м³/сут` : ' · рабочей точки нет');
   layoutMode();
 
   /* 1. температура по глубине */
-  const hMax = c.h_perf, tTop = Math.ceil(Math.max(c.t_res, ...(hot.ok ? hot.prof.t : []), ...(lin.ok ? lin.prof.t : [])) * 1.08 / 10) * 10;
+  const hMax = c.h_perf, tTop = Math.ceil(Math.max(c.t_res, ...(hot.ok ? hot.prof.t : []), ...(lin.ok ? lin.prof.t : []), ...(geo.ok ? geo.prof.t : [])) * 1.08 / 10) * 10;
   let s = [{ name: 'порода', color: C.base, dash: '6 4', width: 1.8, x: r.rock.t, y: r.rock.h, unit: '°C' }];
-  for (const o of [lin, hot]) if (o.ok) s.push({ name: `поток, ${names[o.model]}`, color: col[o.model], width: W(o.model), x: o.prof.t, y: o.prof.h, unit: '°C' });
+  for (const o of [lin, geo, hot]) if (o.ok) s.push({ name: `поток, ${names[o.model]}`, color: col[o.model], width: W(o.model), x: o.prof.t, y: o.prof.h, unit: '°C' });
   const mk = [], hl = [];
   if (cur.ok) mk.push({ x: cur.t_wh, y: 0, color: col[r.model], pulse: true, label: `устье ${fmt(cur.t_wh)} °C` });
   // пласт и забой: в расчётной модели поток на депрессии меняет температуру, подпись одна на две точки
@@ -1543,17 +1547,18 @@ function renderTemp() {
   if (esp && Q.t_int) s.push({ name: 'на приёме насоса', color: C.pump, width: 1.6, x: Q.q, y: Q.t_int, unit: '°C' });
   const hl2 = [{ y: c.t_amb, color: C.base, label: `порода у поверхности ${fmt(c.t_amb)} °C` }];
   if (lin.ok) hl2.push({ y: lin.t_wh, color: TLIN, label: `линейная: ${fmt(lin.t_wh)} °C` });
+  if (geo.ok && esp) hl2.push({ y: geo.t_wh, color: TGEO, label: `по геотерме: ${fmt(geo.t_wh)} °C` });
   Chart.draw($('#ch-t-q'), { height: CH(300), series: s, xMin: 0, xMax: r.q_aof, yMin: 0, yMax: Math.ceil(Math.max(c.t_res, ...tq) * 1.08 / 10) * 10,
     xLabel: 'Дебит жидкости, м³/сут', yLabel: 'Температура, °C', xName: 'Q', xUnit: 'м³/сут', yUnit: '°C', hlines: hl2,
     markers: hot.ok ? [{ x: hot.q, y: hot.t_wh, color: TCALC, pulse: r.model === 1, label: `${fmt(hot.q, 1)} м³/сут: ${fmt(hot.t_wh)} °C` }] : [] });
 
-  /* 3. две модели рядом */
-  const sub = ['на устье задано число, до пласта прямая', 'поток отдаёт тепло породе, устье зависит от дебита'];
-  $('#temp-models').innerHTML = `<div class="cab">${[lin, hot].map(o => `<button type="button" class="cab-row tmp${o.model === r.model ? ' on' : ''}" data-m="${o.model}" title="Считать температуру по этой модели">
+  /* 3. модели рядом */
+  const sub = ['на устье задано число, до пласта прямая', 'поток отдаёт тепло породе, устье зависит от дебита', 'поток остыл до породы: предел малого дебита'];
+  $('#temp-models').innerHTML = `<div class="cab">${[lin, geo, hot].map(o => `<button type="button" class="cab-row tmp${o.model === r.model ? ' on' : ''}" data-m="${o.model}" title="Считать температуру по этой модели">
       <span class="cab-name">${names[o.model][0].toUpperCase() + names[o.model].slice(1)}<small>${sub[o.model]}</small></span>
       <span class="cab-val"><b>${o.ok ? fmt(o.t_wh) + ' °C на устье' : 'рабочей точки нет'}</b><small>${o.ok ? `${fmt(o.q, 1)} м³/сут, Pзаб ${fmt(o.p_wf)} атм` : ''}</small></span>
       <span class="cab-track"><i style="width:${o.ok ? Math.max(2, Math.min(100, o.t_wh / c.t_res * 100)) : 0}%;background:${col[o.model]}"></i></span></button>`).join('')}</div>
-    <div class="bal-note">Полоса: температура на устье в долях пластовой. Щелчок выбирает модель для всего стенда.</div>`;
+    <div class="bal-note">Полоса: температура на устье в долях пластовой. Щелчок выбирает модель для всего стенда.${r.heat ? ` Расчётная: U ниже насоса ${fmt(r.heat.u_cas, 1)}, НКТ в жидкости ${fmt(r.heat.u_liq, 1)}, в газе ${fmt(r.heat.u_gas, 2)} Вт/м²/°C; температуропроводность породы ${fmt(r.heat.a_form * 1e6, 2)}·10⁻⁶ м²/с.` : ''}</div>`;
   for (const e of $$('#temp-models .cab-row')) e.addEventListener('click', () => setParam('t_model', Number(e.dataset.m)));
 
   /* 4. прогрев после запуска */
@@ -2179,8 +2184,12 @@ function restore() {
   try {
     let s = JSON.parse(localStorage.getItem(STORE) || 'null');
     if (!s) {
+      s = JSON.parse(localStorage.getItem('mehstend.v5') || 'null');
+      if (s && s.case) delete s.case.t_model;   // там почти всегда стояла прежняя умолчательная линейная модель
+    }
+    if (!s) {
       s = JSON.parse(localStorage.getItem('mehstend.v4') || 'null');
-      if (s && s.case) delete s.case.corr;   // там почти всегда стоял прежний умолчательный Беггс-Брилл
+      if (s && s.case) { delete s.case.corr; delete s.case.t_model; }   // там почти всегда стояли прежние умолчания: Беггс-Брилл и линейная
     }
     if (!s && window.innerWidth < 760) state.side = false;   // на телефоне сначала результат, параметры открываются кнопкой
     if (s && s.case) {

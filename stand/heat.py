@@ -32,7 +32,8 @@ class Env:
     """Окружение скважины: геотерма, радиусы, время работы, глубина насоса и уровня в затрубе."""
 
     def __init__(self, t_surf: float, t_res: float, h_res: float, d_tub_mm: float, d_cas_mm: float,
-                 days: float = 10.0, h_pump: float | None = None, h_dyn: float | None = None, unifloc_radii: bool = False):
+                 days: float = 10.0, h_pump: float | None = None, h_dyn: float | None = None, unifloc_radii: bool = False,
+                 props: dict | None = None):
         a = AmbientFormation()
         a.set_linear(t_surf, t_res, 0.0, h_res)
         if not unifloc_radii:  # в Unifloc радиусы в расчёт не передаются: всегда НКТ 120 мм, колонна 248 мм, ствол 600 мм
@@ -43,6 +44,9 @@ class Env:
             a.rwb_m = max(BIT_R_M, a.rco_m + CEMENT_M)
             a.rcem_m = a.rwb_m
         a.t_calc_hr = max(days, 1e-3) * 24.0
+        for k, v in (props or {}).items():  # теплофизика породы, цемента, стали и теплоотдача (как set_props_dict в VBA)
+            if v and v > 0 and hasattr(a, k):
+                setattr(a, k, float(v))
         self.amb = a
         self.h_res = h_res
         self.t_surf, self.t_res = t_surf, t_res

@@ -1,3 +1,4 @@
+import math
 """Самопроверка расчётного ядра: python tests/check.py"""
 import os
 import sys
@@ -353,7 +354,7 @@ check('градиент Ансари из unfpy: вес столба и доля
       eg < 1e-3 and abs(float(g[6]) - r17[6]) < 1e-4 and int(g[7]) == int(r17[7]), 'вес до %.3f%%, трение до %.1f%%' % (eg * 100, ef * 100))
 check('градиент Ансари: трение отличается от Excel не больше чем на 5% (для затруба трение почти не важно)', ef < 0.05, 'до %.1f%%' % (ef * 100))
 
-ca = E.Case.from_dict({**[p for p in E.PRESETS if p['id'] == 'watered'][0]['case'], 'lift': 'esp'})
+ca = E.Case.from_dict({**[p for p in E.PRESETS if p['id'] == 'watered'][0]['case'], 'lift': 'esp', 't_model': 0})  # линейная температура: проверяем затруб, а не теплообмен
 wa = E.solve_esp(ca)
 pta = AN.point(ca, wa['q'], wa['p_int'], ca.t_at(ca.h_pump))
 la = {m: AN.level(ca, m, pta, wa['p_int'], detail=True) for m in (0, 1, 2)}
@@ -390,12 +391,16 @@ ra = AN.calc_annulus(E.Case.from_dict({**ca.to_dict(), 'ann_model': 2}))
 check('вкладка «Затруб» и расчёт скважины дают один уровень; простая оценка на вкладке равна прежней',
       abs(ra['op']['h_dyn'] - ops[2]['h_dyn']) < 2.0 and abs(ra['models'][0]['h_dyn'] - ops[0]['h_dyn']) < 2.0,
       '%.0f и %.0f м' % (ra['op']['h_dyn'], ops[2]['h_dyn']))
+_ch = E.Case.from_dict({**ca.to_dict(), 'ann_model': 2, 't_model': 1})
+_rah, _oph = AN.calc_annulus(_ch), E.calc(_ch)['op']
+check('с расчётной температурой вкладка «Затруб» и расчёт скважины тоже сходятся по уровню (до 5 м)',
+      abs(_rah['op']['h_dyn'] - _oph['h_dyn']) < 5.0, '%.0f и %.0f м' % (_rah['op']['h_dyn'], _oph['h_dyn']))
 
 print('Профили по стволу (вкладка «Графики»)')
 
 
 def prof_of(pid, lift, corr):
-    cc = E.Case.from_dict({**[p for p in E.PRESETS if p['id'] == pid][0]['case'], 'lift': lift, 'corr': corr})
+    cc = E.Case.from_dict({**[p for p in E.PRESETS if p['id'] == pid][0]['case'], 'lift': lift, 'corr': corr, 't_model': 0})
     rr = E.calc(cc)
     return cc, rr, rr['profile']
 
@@ -535,7 +540,7 @@ qv = ch.q_liq(x['p_in'], x['p_out'], 30.0)
 check('дебит через штуцер, критический дебит и давление в горловине совпадают с Excel',
       abs(qv - x['q']) < 0.005 and abs(ch.q_liq_max - x['q_max']) < 0.01 and abs(ch.p_crit_atma - x['p_crit']) < 0.005 and abs(ch.sonic_vel_msec - x['v_sonic']) < 0.05,
       'дебит %.3f и %.3f м³/сут' % (qv, x['q']))
-cy = E.Case.from_dict({**E.PRESETS[0]['case'], 'lift': 'natural'})
+cy = E.Case.from_dict({**E.PRESETS[0]['case'], 'lift': 'natural', 't_model': 0})
 o0 = E.calc(cy)['op']
 o1 = E.calc(E.Case.from_dict({**cy.to_dict(), 'p_line': 37}))['op']
 check('без штуцера расчёт скважины прежний: линейное давление ни на что не влияет', abs(o0['q_liq'] - o1['q_liq']) < 1e-9 and abs(o0['p_wf'] - o1['p_wf']) < 1e-9)
@@ -608,11 +613,11 @@ ops = json.load(open(os.path.join(_here, 'ops_ref.json')))
 bad = []
 for pr in E.PRESETS:
     for lift in ('natural', 'esp'):
-        o = E.solve(E.Case.from_dict(dict(pr['case'], lift=lift, corr=0)))   # эталон 0.9.7 посчитан Беггсом-Бриллом
+        o = E.solve(E.Case.from_dict(dict(pr['case'], lift=lift, corr=0, t_model=0)))   # эталон 0.9.7: Беггс-Брилл и линейная температура
         want = ops[f"{pr['id']}|{lift}"]
         if (want is None) != (not o['ok']) or (want and (abs(o['q_liq'] - want[0]) > 1e-6 or abs(o['p_wf'] - want[1]) > 1e-6)):
             bad.append(f"{pr['id']} {lift}")
-check('по умолчанию модель линейная, рабочие точки всех готовых скважин (при Беггсе-Брилле) те же, что в версии 0.9.7', E.Case().t_model == 0 and not bad, ', '.join(bad))
+check('по умолчанию температура расчётная (с v0.22.4); с линейной моделью и Беггсом-Бриллом рабочие точки готовых скважин те же, что в версии 0.9.7', E.Case().t_model == 1 and not bad, ', '.join(bad))
 check('по умолчанию корреляция потока Ансари: она механистическая и считает режимы для вертикальной трубы', E.Case().corr == 1)
 ch = E.Case(t_model=1)
 fw_ = E.make_feed(E.Case(fw=99.5, rp=1.0, rho_wat=1000.0), 100.0)
@@ -664,7 +669,7 @@ cwj = E.Case(fw=99.5, rp=1.0, rho_wat=1000.0, t_model=1, pi=1.0)
 dtw = E.t_inflow(cwj, 100.0) - cwj.t_res
 check('вода: на 100 атм депрессии нагрев около 2,4 °C (давление делить на плотность и теплоёмкость)', 2.0 < dtw < 3.0, f'{dtw:.2f} °C')
 check('без депрессии и в линейной модели температура на забое равна пластовой',
-      abs(E.t_inflow(cj_c, 1e-6) - cj_c.t_res) < 0.01 and E.t_inflow(E.Case(), 100.0) == E.Case().t_res and E.solve(E.Case())['ok'])
+      abs(E.t_inflow(cj_c, 1e-6) - cj_c.t_res) < 0.01 and E.t_inflow(E.Case(t_model=0), 100.0) == E.Case().t_res and E.solve(E.Case(t_model=0))['ok'])
 rt0, rt1 = E.calc_temp(E.Case(lift='esp')), E.calc_temp(E.Case(lift='esp', t_model=1, choke_d=8.0))
 c0, c1 = E.calc(E.Case(lift='esp')), E.calc(E.Case(lift='esp', t_model=1, choke_d=8.0))
 check('вкладка «Температура»: выбранная модель даёт ту же рабочую точку, что и остальной стенд (без штуцера и со штуцером)',
@@ -673,10 +678,32 @@ check('вкладка «Температура»: выбранная модел�
 bc = E.bench_conditions(E.Case(lift='esp', t_model=1))
 check('анализ ЭЦН и сепарация берут температуру на приёме из расчёта', bc['well'] is not None and abs(bc['t_int'] - c_t) < 1e-6 if (c_t := E.solve_esp(E.Case(lift='esp', t_model=1))['t_int']) else False, f"{bc['t_int']:.1f} °C")
 
+print('Модели температуры как в Unifloc VBA (TEMP_CALC_METHOD) и теплофизика CAmbientFormation')
+_rg = E.calc_temp(E.Case(t_model=2, t_amb=12.0))
+_g = _rg['variants'][1]
+check('по геотерме: на устье температура породы у поверхности, профиль совпадает с породой',
+      _g['ok'] and abs(_g['t_wh'] - 12.0) < 1e-9 and _g['prof']['t'] == [12.0, E.Case().t_res], f"{_g['t_wh']:.1f} °C")
+_re = E.calc_temp(E.Case(lift='esp', t_model=2, t_amb=12.0))['variants'][1]
+check('по геотерме с ЭЦН: выше насоса геотерма плюс нагрев в насосе', _re['ok'] and abs(_re['t_wh'] - (12.0 + _re['t_dis'] - E.Case(t_amb=12.0, t_model=2).t_at(E.Case().h_pump))) < 0.05,
+      f"устье {_re['t_wh']:.1f} °C")
+_d = E.Case()
+check('теплофизика по умолчанию = CAmbientFormation.Class_Initialize (Unifloc VBA)',
+      (_d.k_form, _d.c_form, _d.rho_form, _d.k_cem, _d.k_tub, _d.k_cas, _d.h_liq, _d.h_gas, _d.h_conv) == (2.4252, 200.0, 4000.0, 6.965, 32.0, 32.0, 200.0, 10.0, 200.0))
+_c2 = E.Case(t_model=1, k_cem=0.7, h_gas=3.0, k_form=1.5)
+_env = E.heat_env(_c2, 1500.0, 600.0)
+_a = _env.amb
+_u_gas = 1 / (math.log(_a.rwb_m / _a.rco_m) / 0.7 + math.log(_a.rco_m / _a.rci_m) / 32 + 1 / _a.rto_m / 3.0 + math.log(_a.rto_m / _a.rti_m) / 32 + 1 / _a.rti_m / 200)
+_u_cas = 1 / (math.log(_a.rwb_m / _a.rco_m) / 0.7 + math.log(_a.rco_m / _a.rci_m) / 32 + 1 / _a.rci_m / 200)
+check('свои теплопроводности доходят до расчёта: U как в формулах CAmbientFormation',
+      abs(_env.u_gas - _u_gas) < 1e-9 and abs(_env.u_cas - _u_cas) < 1e-9 and _env.k_form == 1.5, f"U газ {_env.u_gas:.3f}, U колонна {_env.u_cas:.3f}")
+_t0 = E.calc_temp(E.Case(t_model=1))['op']['t_wh']
+_t1 = E.calc_temp(E.Case(t_model=1, h_gas=2.0))['op']['t_wh']
+check('хуже теплоотдача через газ в затрубе: устье теплее', _t1 > _t0 + 0.5, f"{_t0:.1f} → {_t1:.1f} °C")
+
 print('Готовые скважины')
 for pr in E.PRESETS:
     for lift in ('natural', 'esp'):
-        cc = E.Case.from_dict(dict(pr['case'], lift=lift))
+        cc = E.Case.from_dict(dict(pr['case'], lift=lift, t_model=0))   # баланс ниже собран для линейной температуры
         r = E.calc(cc)
         op = r['op']
         txt = 'нет рабочей точки' if op is None else f"Qж = {op['q_liq']:.1f} м3/сут, Pзаб = {op['p_wf']:.0f} атм"
