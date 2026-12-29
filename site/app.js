@@ -6,7 +6,7 @@ const FAM_COLORS = PAL.fam;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const fmt = (v, d = 0) => (v == null || !isFinite(v)) ? '—' : v.toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d });
-const STORE = 'mehstend.v4';
+const STORE = 'mehstend.v5';   // v5 с v0.22.2: по умолчанию Ансари; из v4 переносится всё, кроме корреляции потока
 const OIL = PAL.oil, WAT = PAL.water, GASC = PAL.gas;
 
 let META = null;
@@ -2175,7 +2175,11 @@ function save() {
 function restore() {
   state.case = presetCase(state.preset);
   try {
-    const s = JSON.parse(localStorage.getItem(STORE) || 'null');
+    let s = JSON.parse(localStorage.getItem(STORE) || 'null');
+    if (!s) {
+      s = JSON.parse(localStorage.getItem('mehstend.v4') || 'null');
+      if (s && s.case) delete s.case.corr;   // там почти всегда стоял прежний умолчательный Беггс-Брилл
+    }
     if (!s && window.innerWidth < 760) state.side = false;   // на телефоне сначала результат, параметры открываются кнопкой
     if (s && s.case) {
       state.preset = META.presets.some(p => p.id === s.preset) ? s.preset : state.preset;

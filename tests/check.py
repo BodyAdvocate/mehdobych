@@ -608,11 +608,12 @@ ops = json.load(open(os.path.join(_here, 'ops_ref.json')))
 bad = []
 for pr in E.PRESETS:
     for lift in ('natural', 'esp'):
-        o = E.solve(E.Case.from_dict(dict(pr['case'], lift=lift)))
+        o = E.solve(E.Case.from_dict(dict(pr['case'], lift=lift, corr=0)))   # эталон 0.9.7 посчитан Беггсом-Бриллом
         want = ops[f"{pr['id']}|{lift}"]
         if (want is None) != (not o['ok']) or (want and (abs(o['q_liq'] - want[0]) > 1e-6 or abs(o['p_wf'] - want[1]) > 1e-6)):
             bad.append(f"{pr['id']} {lift}")
-check('по умолчанию модель линейная, рабочие точки всех готовых скважин те же, что в версии 0.9.7', E.Case().t_model == 0 and not bad, ', '.join(bad))
+check('по умолчанию модель линейная, рабочие точки всех готовых скважин (при Беггсе-Брилле) те же, что в версии 0.9.7', E.Case().t_model == 0 and not bad, ', '.join(bad))
+check('по умолчанию корреляция потока Ансари: она механистическая и считает режимы для вертикальной трубы', E.Case().corr == 1)
 ch = E.Case(t_model=1)
 fw_ = E.make_feed(E.Case(fw=99.5, rp=1.0, rho_wat=1000.0), 100.0)
 fw_.calc(100.0, 50.0)
