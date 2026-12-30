@@ -650,7 +650,7 @@ body.m-mid .info .msg, body.m-flow .info .msg { flex: 1 1 300px; }
 .side-nav button { position: relative; min-width: 0; border: 1px solid transparent; border-radius: 8px; background: var(--soft); color: var(--ink); padding: 4px 6px 5px 12px; font: inherit; text-align: left; line-height: 1.25; cursor: pointer; }
 .side-nav button:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .side-nav b, .side-nav small { display: block; }
-.side-nav b { font-size: 13px; font-weight: 600; } .side-nav small { font-size: 11px; color: var(--ink-2); }
+.side-nav b { font-size: 13px; font-weight: 600; } .side-nav small { font-family: var(--font-num); font-size: 11px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .side-nav button::after { content: ""; position: absolute; left: 4px; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--c); }
 .side-nav button:hover { background: var(--soft-2); }
 .side-nav button.on { background: var(--accent-soft); border-color: var(--accent); } .side-nav button.on b { color: var(--accent); }

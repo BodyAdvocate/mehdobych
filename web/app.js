@@ -147,46 +147,46 @@ function setStatus(kind, text) {
 /* ---------- панель параметров ---------- */
 const MOT = PAL.motor, CHK = PAL.plum, ANN = PAL.ann, TLIN = PAL.tLin, TCALC = PAL.bad, TGEO = PAL.oil;
 const AM = [PAL.mid, ANN, PAL.tLin];  // цвета трёх моделей затруба
-const GROUPS = [   // tile и sub: плитка группы, её название и что внутри
-  { name: 'Насос', tile: 'Насос', sub: 'ступени, частота', color: C.pump, items: ['sel:pump_id', 'stages', 'freq'], only: 'bench' },
-  { name: 'Модель насоса', tile: 'Газ и вязкость', sub: 'поправки к насосу', color: C.eff, items: ['sel:gas_model', 'sel:gas_sbs', 'sel:visc_corr'], only: 'bench',
+const GROUPS = [   // tile: название плитки группы; show: что на ней написано (см. tileParts); sub: описание для подсказки; auto: подпись, когда всё в группе считает стенд
+  { name: 'Насос', tile: 'Насос', sub: 'ступени, частота', color: C.pump, items: ['sel:pump_id', 'stages', 'freq'], show: ['sel:pump_id', 'stages', 'freq'], only: 'bench' },
+  { name: 'Модель насоса', tile: 'Газ и вязкость', sub: 'поправки к насосу', color: C.eff, items: ['sel:gas_model', 'sel:gas_sbs', 'sel:visc_corr'], show: ['sel:gas_model', 'sel:visc_corr'], only: 'bench',
     note: 'Эти настройки действуют и на вкладке «Насос (ЭЦН)».' },
-  { name: 'Условия на приёме', tile: 'На приёме', sub: 'давление, дебит', color: C.vlp, items: ['auto:b_pint', 'auto:b_tint', 'auto:b_q', 'auto:b_sep'], only: 'bench',
+  { name: 'Условия на приёме', tile: 'На приёме', sub: 'давление, дебит', color: C.vlp, items: ['auto:b_pint', 'auto:b_tint', 'auto:b_q', 'auto:b_sep'], show: ['-b_pint', '-b_q', 'b_tint', 'b_sep'], auto: 'из скважины', only: 'bench',
     note: 'Метка под названием переключает: взять из скважины или задать своё.' },
-  { name: 'Приём насоса', tile: 'Насос и колонна', sub: 'размер, сепаратор', color: C.pump, items: ['sel:pump_id', 'sel:d_cas', 'sel:gas_sep', 'freq'], only: 'sep' },
-  { name: 'Модель сепарации', tile: 'Сепарация', sub: 'модель, доля газа', color: C.eff, items: ['sel:nat_model', 'auto:k_nat_man', 'auto:k_gs_man'], only: 'sep',
+  { name: 'Приём насоса', tile: 'Насос и колонна', sub: 'размер, сепаратор', color: C.pump, items: ['sel:pump_id', 'sel:d_cas', 'sel:gas_sep', 'freq'], show: ['sel:d_cas', 'sel:gas_sep', 'freq'], only: 'sep' },
+  { name: 'Модель сепарации', tile: 'Сепарация', sub: 'модель, доля газа', color: C.eff, items: ['sel:nat_model', 'auto:k_nat_man', 'auto:k_gs_man'], show: ['k_nat_man', 'sel:nat_model', 'k_gs_man'], only: 'sep',
     note: 'Действует во всём стенде. Метка под коэффициентом переключает: считать по модели или задать своё.' },
-  { name: 'Условия на приёме', tile: 'На приёме', sub: 'давление, дебит', color: C.vlp, items: ['auto:b_pint', 'auto:b_tint', 'auto:b_q'], only: 'sep',
+  { name: 'Условия на приёме', tile: 'На приёме', sub: 'давление, дебит', color: C.vlp, items: ['auto:b_pint', 'auto:b_tint', 'auto:b_q'], show: ['-b_pint', '-b_q', 'b_tint'], auto: 'из скважины', only: 'sep',
     note: 'Метка под названием переключает: взять из скважины или задать своё.' },
-  { name: 'Двигатель', tile: 'Двигатель', sub: 'кВт и вольты', color: MOT, items: ['auto:motor_p', 'auto:motor_u'], only: 'motor',
+  { name: 'Двигатель', tile: 'Двигатель', sub: 'кВт и вольты', color: MOT, items: ['auto:motor_p', 'auto:motor_u'], show: ['motor_p', 'motor_u'], auto: 'по режиму насоса', only: 'motor',
     note: 'Метка под названием переключает: подобрать автоматически или задать своё.' },
-  { name: 'Питание и кабель', tile: 'Питание', sub: 'частота, кабель', color: C.ipr, items: ['freq', 'auto:u_surf', 'sel:cable_s', 'h_pump'], only: 'motor',
+  { name: 'Питание и кабель', tile: 'Питание', sub: 'частота, кабель', color: C.ipr, items: ['freq', 'auto:u_surf', 'sel:cable_s', 'h_pump'], show: ['freq', '+u_surf', 'sel:cable_s'], only: 'motor',
     note: 'Длина кабеля равна глубине спуска насоса.' },
-  { name: 'Насос и режим', tile: 'Насос', sub: 'типоразмер, дебит', color: C.pump, items: ['sel:pump_id', 'stages', 'auto:b_pint', 'auto:b_q'], only: 'motor',
+  { name: 'Насос и режим', tile: 'Насос', sub: 'типоразмер, дебит', color: C.pump, items: ['sel:pump_id', 'stages', 'auto:b_pint', 'auto:b_q'], show: ['sel:pump_id', 'stages', '+b_q'], only: 'motor',
     note: 'Мощность на валу берётся из «Анализа ЭЦН» при этих условиях.' },
-  { name: 'Штуцер', tile: 'Штуцер', sub: 'диаметр, линия', color: CHK, items: ['auto:choke_d', 'p_line'], only: 'choke',
+  { name: 'Штуцер', tile: 'Штуцер', sub: 'диаметр, линия', color: CHK, items: ['auto:choke_d', 'p_line'], show: ['choke_d', 'p_line'], auto: 'нет штуцера', only: 'choke',
     note: 'Метка под диаметром ставит и убирает штуцер. Со штуцером давление на устье не задаётся, а считается от линейного.' },
-  { name: 'Затруб', tile: 'Затруб', sub: 'модель, давление', color: ANN, items: ['sel:ann_model', 'p_cas', 'h_pump'], only: 'ann',
+  { name: 'Затруб', tile: 'Затруб', sub: 'модель, давление', color: ANN, items: ['sel:ann_model', 'p_cas', 'h_pump'], show: ['-p_cas', 'sel:ann_model'], only: 'ann',
     note: 'Модель действует на весь стенд: уровень и погружение на вкладках с насосом. На дебит она не влияет.' },
-  { name: 'Колонна и приём', tile: 'Трубы', sub: 'колонна, НКТ, газ', color: C.pump, items: ['sel:d_cas', 'sel:d_tub', 'sel:gas_sep', 'sel:nat_model'], only: 'ann',
+  { name: 'Колонна и приём', tile: 'Трубы', sub: 'колонна, НКТ, газ', color: C.pump, items: ['sel:d_cas', 'sel:d_tub', 'sel:gas_sep', 'sel:nat_model'], show: ['sel:d_cas', 'sel:d_tub', 'sel:gas_sep'], only: 'ann',
     note: 'От сепарации зависит, сколько газа уходит в затруб.' },
-  { name: 'Условия на приёме', tile: 'На приёме', sub: 'давление, дебит', color: C.vlp, items: ['auto:b_pint', 'auto:b_q'], only: 'ann',
+  { name: 'Условия на приёме', tile: 'На приёме', sub: 'давление, дебит', color: C.vlp, items: ['auto:b_pint', 'auto:b_q'], show: ['-b_pint', '-b_q'], auto: 'из скважины', only: 'ann',
     note: 'Метка под названием переключает: взять из скважины или задать своё.' },
-  { name: 'Теплообмен с породой', tile: 'Теплообмен', sub: 'модель, порода', color: TCALC, items: ['sel:t_model', 't_amb', 't_days'], only: 'temp',
+  { name: 'Теплообмен с породой', tile: 'Теплообмен', sub: 'модель, порода', color: TCALC, items: ['sel:t_model', 't_amb', 't_days'], show: ['sel:t_model', 't_days', 't_amb'], only: 'temp',
     note: 'Модель действует на весь стенд. Порода у поверхности нужна геотерме и расчётной модели, время работы только расчётной.' },
-  { name: 'Теплофизика породы и скважины', tile: 'Теплофизика', sub: 'порода, цемент, сталь', color: TCALC, items: ['k_form', 'c_form', 'rho_form', 'k_cem', 'k_tub', 'k_cas', 'h_liq', 'h_gas', 'h_conv'], only: 'temp',
+  { name: 'Теплофизика породы и скважины', tile: 'Теплофизика', sub: 'порода, цемент, сталь', color: TCALC, items: ['k_form', 'c_form', 'rho_form', 'k_cem', 'k_tub', 'k_cas', 'h_liq', 'h_gas', 'h_conv'], show: heatTile, only: 'temp',
     note: 'Только для расчётной модели. По умолчанию значения Unifloc VBA (CAmbientFormation); плотность породы VBA снаружи не меняет.' },
-  { name: 'Температура пласта и устья', tile: 'Температура', sub: 'в пласте и на устье', color: TLIN, items: ['t_res', 't_wh'], only: 'temp',
+  { name: 'Температура пласта и устья', tile: 'Температура', sub: 'в пласте и на устье', color: TLIN, items: ['t_res', 't_wh'], show: ['t_wh', 't_res'], only: 'temp',
     note: 'Температура на устье задаётся только в линейной модели. По геотерме она равна породе у поверхности.' },
-  { name: 'Пласт', tile: 'Пласт', sub: 'давление, приток', color: C.ipr, items: ['p_res', 'pi'], hide: 'pvt bench sep motor' },
-  { name: 'Флюид', tile: 'Флюид', sub: 'вода, газ, нефть', color: PAL.ink3, items: ['fw', 'rsb', 'rho_oil', 'link:pvt'], hide: 'pvt' },
-  { name: 'PVT-модель', tile: 'PVT-модель', sub: 'нефть, газ, вода', color: OIL, items: ['rho_oil', 'gamma_gas', 'rho_wat', 'rsb', 'sel:pvt_corr'], only: 'pvt' },
-  { name: 'Калибровка PVT по лаборатории', tile: 'Калибровка PVT', sub: 'по анализам нефти', color: C.eff, items: ['auto:pb', 'auto:bob', 'auto:muob'], only: 'pvt',
+  { name: 'Пласт', tile: 'Пласт', sub: 'давление, приток', color: C.ipr, items: ['p_res', 'pi'], show: ['-p_res', 'pi'], hide: 'pvt bench sep motor' },
+  { name: 'Флюид', tile: 'Флюид', sub: 'вода, газ, нефть', color: PAL.ink3, items: ['fw', 'rsb', 'rho_oil', 'link:pvt'], show: ['fw', 'rsb'], hide: 'pvt' },
+  { name: 'PVT-модель', tile: 'PVT-модель', sub: 'нефть, газ, вода', color: OIL, items: ['rho_oil', 'gamma_gas', 'rho_wat', 'rsb', 'sel:pvt_corr'], show: ['rho_oil', 'gamma_gas'], only: 'pvt' },
+  { name: 'Калибровка PVT по лаборатории', tile: 'Калибровка PVT', sub: 'по анализам нефти', color: C.eff, items: ['auto:pb', 'auto:bob', 'auto:muob'], show: ['pb', 'bob', 'muob'], auto: 'по корреляции', only: 'pvt',
     note: 'Метка под названием переключает: расчётное значение или своё.' },
-  { name: 'Поток', tile: 'Поток', sub: 'обводнённость, ГФ', color: C.vlp, items: ['fw', 'auto:rp'], only: 'pvt' },
-  { name: 'Условия', tile: 'Условия', sub: 'пласт и устье', color: C.ipr, items: ['p_res', 't_res', 't_wh'], only: 'pvt' },
-  { name: 'Скважина', tile: 'Ствол и трубы', sub: 'глубина, НКТ, устье', color: C.vlp, items: ['h_perf', 'p_wh', 'link:choke', 'sel:d_tub', 'sel:d_cas', 'sel:corr'], hide: 'pvt bench sep motor ann' },
-  { name: 'ЭЦН', tile: 'Насос ЭЦН', sub: 'ступени, частота', color: C.pump, esp: true, items: ['sel:pump_id', 'stages', 'freq', 'h_pump', 'sel:gas_sep', 'p_cas', 'link:ann', 'link:sep', 'link:bench'] },
+  { name: 'Поток', tile: 'Поток', sub: 'обводнённость, ГФ', color: C.vlp, items: ['fw', 'auto:rp'], show: ['fw', '+rp'], only: 'pvt' },
+  { name: 'Условия', tile: 'Условия', sub: 'пласт и устье', color: C.ipr, items: ['p_res', 't_res', 't_wh'], show: ['-p_res', '-t_res'], only: 'pvt' },
+  { name: 'Скважина', tile: 'Ствол и трубы', sub: 'глубина, НКТ, устье', color: C.vlp, items: ['h_perf', 'p_wh', 'link:choke', 'sel:d_tub', 'sel:d_cas', 'sel:corr'], show: ['h_perf', 'sel:d_tub', 'sel:d_cas', 'p_wh'], hide: 'pvt bench sep motor ann' },
+  { name: 'ЭЦН', tile: 'Насос ЭЦН', sub: 'ступени, частота', color: C.pump, esp: true, items: ['sel:pump_id', 'stages', 'freq', 'h_pump', 'sel:gas_sep', 'p_cas', 'link:ann', 'link:sep', 'link:bench'], show: ['sel:pump_id', 'stages', 'freq', 'h_pump'] },
 ];
 const HEAT_KEYS = ['k_form', 'c_form', 'rho_form', 'k_cem', 'k_tub', 'k_cas', 'h_liq', 'h_gas', 'h_conv'];
 const SELECTS = {
@@ -211,14 +211,14 @@ const AUTO = {
   pb: { eff: 'pb', label: 'по корреляции' },
   bob: { eff: 'bob', label: 'по корреляции' },
   muob: { eff: 'muob', label: 'по корреляции' },
-  rp: { eff: 'rp_eff', label: 'как газосодержание' },
+  rp: { eff: 'rp_eff', label: 'как газосодержание', tile: 'ГФ авто' },
   b_pint: { eff: 'p_int', label: 'из скважины', bench: true },
   b_tint: { eff: 't_int', label: 'по геотерме', bench: true },
-  b_q: { eff: 'q', label: 'из скважины', bench: true },
+  b_q: { eff: 'q', label: 'из скважины', bench: true, tile: 'Q из скважины' },
   choke_d: { eff: 'choke_d_none', label: 'нет штуцера', start: 8 },
   motor_p: { eff: 'motor_p', label: 'подобрана', bench: true },
   motor_u: { eff: 'motor_u', label: 'типовое', bench: true },
-  u_surf: { eff: 'u_surf', label: 'под двигатель', bench: true },
+  u_surf: { eff: 'u_surf', label: 'под двигатель', bench: true, tile: 'U авто' },
   k_nat_man: { eff: 'k_nat_calc', label: 'по модели', res: 'sep', neg: true },   // ручные коэффициенты сепарации: как режим value_manual в Unifloc
   k_gs_man: { eff: 'k_gs_calc', label: 'по характеристике', res: 'sep', neg: true },
   b_sep: { eff: 'k_sep', label: 'по расчёту', bench: true, neg: true },   // здесь ноль осмысленный (весь газ в насос), «авто» = минус один
@@ -486,20 +486,90 @@ function openGroup(g) {
   $('#side-body').scrollTop = 0;
 }
 let navKey = '', navHold = 0;
-/* подпись на плитке группы: текущие значения первых двух числовых параметров, чтобы обзор не терялся,
-   когда открыта одна группа. Где чисел нет (только списки или расчётные величины), остаётся описание группы */
-function tileSub(d) {
-  const vals = [];
-  for (const it of d.items) {
-    if (vals.length >= 2) break;
-    const [kind, key] = it.includes(':') ? it.split(':') : ['num', it];
-    if (kind !== 'num' && kind !== 'auto') continue;
-    const p = paramSpec(key), v = state.case[key];
-    if (!p || typeof v !== 'number' || (kind === 'auto' && state.auto && state.auto[key])) continue;
-    const dg = p.step < 1 ? Math.min(3, (String(p.step).split('.')[1] || '').length) : 0;
-    vals.push(fmt(v, dg) + (p.unit && p.unit.length <= 4 ? ' ' + p.unit : ''));
+/* Подпись на плитке группы: что в группе задано сейчас. Плитка узкая (22-23 знака узким шрифтом), поэтому подписи короткие. Три правила.
+   1. Параметр в режиме «авто» показан словом, а не нулём: без пометки его на плитке нет, а если в группе всё считает стенд,
+      стоит подпись группы (auto); с пометкой «+» рядом с заданными значениями стоит своя фраза (AUTO[key].tile).
+   2. У числа всегда есть подпись или единица (TILE): «нефть 860», «Kпрод 4», «180 ст». Пометка «-» убирает подпись там,
+      где о чём число, уже сказано названием плитки: «Пласт: 210 атм», «На приёме: 60 атм · 400 м³/сут».
+   3. Пункт списка назван коротко (TILE_SEL): «ЭК 168», «НКТ 73», «расчётная».
+   Части стоят по важности: что не помещается по ширине плитки, отбрасывается с конца (fitTiles). В подсказке всё полными словами. */
+const TILE = {   // параметр: [подпись перед числом, единица после]
+  p_res: ['Pпл', 'атм'], pi: ['Kпрод', ''], t_res: ['Tпл', '°C'], t_wh: ['Tуст', '°C'], fw: ['вода', '%'], rsb: ['газ', ''], rp: ['ГФ', ''],
+  rho_oil: ['нефть', ''], gamma_gas: ['газ', ''], pb: ['Pнас', 'атм'], bob: ['Bн', ''], muob: ['вязкость', 'сП'],
+  h_perf: ['', 'м'], p_wh: ['Pуст', 'атм'], stages: ['', 'ст'], freq: ['', 'Гц'], h_pump: ['спуск', 'м'], p_cas: ['Pзатр', 'атм'],
+  b_pint: ['Pпр', 'атм'], b_tint: ['Tпр', '°C'], b_q: ['Q', 'м³/сут'], b_sep: ['в затруб', '%'], k_nat_man: ['Kест', '%'], k_gs_man: ['Kгс', '%'],
+  choke_d: ['', 'мм'], p_line: ['линия', 'атм'], motor_p: ['', 'кВт'], motor_u: ['', 'В'], u_surf: ['U', 'В'], t_amb: ['порода', '°C'], t_days: ['', 'сут'],
+};
+const TILE_SEL = {   // короткие названия пунктов; остальные списки: название пункта до скобки («ЭК 168», «НКТ 73», «ЭЦН5-80», «ГДНК5»)
+  nat_model: { 0: 'упрощённая', 1: 'механистическая' },
+  t_model: { 0: 'линейная', 2: 'по геотерме', 1: 'расчётная' },
+  ann_model: { 0: 'простая', 1: 'по Unifloc', 2: 'по кольцу' },
+  gas_model: { 0: 'без поправки', 1: 'стандартный ЭЦН', 2: 'газостаб. модуль', 3: 'осевой модуль', 4: 'модиф. ступени', 5: 'стенд Горидько' },
+  gas_sep: { 0: 'без ГС' },
+  visc_corr: { 0: 'без вязкости', 1: '' },
+};
+/* параметр, который при текущих настройках на расчёт не влияет: на плитке его нет */
+function tileSkip(key, c) {
+  if (key === 't_amb') return c.t_model === 0;
+  if (key === 't_days') return c.t_model !== 1;
+  if (key === 't_wh') return c.t_model !== 0;
+  if (key === 'p_line') return !(c.choke_d > 0);
+  if (key === 'p_wh') return c.choke_d > 0;
+  if (key === 'k_gs_man') return !c.gas_sep;
+  if (key === 'nat_model') return c.k_nat_man >= 0;
+  return false;
+}
+function tileNum(key, v, bare) {
+  const p = paramSpec(key), [pre, unit] = bare ? ['', TILE[key][1]] : TILE[key];
+  const txt = Number(v).toLocaleString('ru-RU', { maximumFractionDigits: Math.min(3, decimals(p.step)) });
+  return (pre ? pre + ' ' : '') + txt + (unit ? ' ' + unit : '');
+}
+function tileSel(key, v) {
+  const own = TILE_SEL[key];
+  if (own && v in own) return own[v];
+  const o = SELECTS[key].opts().find(x => String(x[0]) === String(v));
+  return o ? String(o[1]).split('  ')[0].split(' (')[0].replace(/ мм$/, '') : String(v);
+}
+/* теплофизика: девять чисел на плитке не показать, поэтому сколько из них отличается от умолчаний Unifloc */
+function heatTile(c) {
+  if (c.t_model !== 1) return ['не используется'];
+  const n = HEAT_KEYS.filter(k => Math.abs(c[k] - META.defaults[k]) > 1e-9).length;
+  return [n ? `изменено: ${n} из ${HEAT_KEYS.length}` : 'как в Unifloc'];
+}
+function tileParts(d) {
+  const c = state.case;
+  if (typeof d.show === 'function') return d.show(c);
+  const parts = [];
+  for (const it of d.show || []) {
+    const sel = it.startsWith('sel:'), plus = it[0] === '+', bare = it[0] === '-', key = sel ? it.slice(4) : plus || bare ? it.slice(1) : it, v = c[key];
+    if (v == null || tileSkip(key, c)) continue;
+    if (sel) { const t = tileSel(key, v); if (t) parts.push(t); }
+    else if (AUTO[key] && !isManual(key, v)) { if (plus) parts.push(AUTO[key].tile); }
+    else parts.push(tileNum(key, v, bare));
   }
-  return vals.length ? vals.join(' · ') : d.sub;
+  return parts.length ? parts : [d.auto || d.sub];
+}
+const tileSub = d => tileParts(d).join(' · ');
+/* подсказка плитки: то же полными словами и с единицами */
+function tileTitle(d) {
+  const c = state.case;
+  if (typeof d.show !== 'function') {
+    const keys = (d.show || []).map(it => it.replace(/^(sel:|[+-])/, '')).filter(k => c[k] != null && !tileSkip(k, c));
+    if (keys.length) return `${d.name}. ` + keys.map(k => `${paramName(k)}: ${paramText(k, c[k])}`).join('; ');
+  }
+  return `${d.name}: ${tileSub(d)}`;
+}
+/* подпись в одну строку: убираем части с конца, пока не поместится (первая остаётся всегда, её при нужде обрежет многоточие) */
+function fitTiles() {
+  const gs = navGroups();
+  $$('#side-nav button').forEach((b, i) => {
+    const sm = $('small', b), d = gs[i] && GROUPS[gs[i].dataset.gi];
+    if (!sm || !d) return;
+    const parts = tileParts(d);
+    let n = parts.length;
+    sm.textContent = parts.join(' · ');
+    while (n > 1 && sm.clientWidth > 0 && sm.scrollWidth > sm.clientWidth) sm.textContent = parts.slice(0, --n).join(' · ');
+  });
 }
 const navGroups = () => $$('#controls .group:not(.hidden)').sort((a, b) => b.classList.contains('first') - a.classList.contains('first'));
 function syncNav() {
@@ -513,12 +583,12 @@ function syncNav() {
     });
     $('#side-body').scrollTop = 0;
   }
-  $$('button', nav).forEach((b, i) => { const sm = $('small', b); if (sm && gs[i]) sm.textContent = tileSub(GROUPS[gs[i].dataset.gi]); });
   nav.classList.toggle('hidden', gs.length < 2);
   $('#nav-head').classList.toggle('hidden', gs.length < 2);
   $('#nav-all').textContent = state.all ? 'По одной' : 'Показать все';
   $('#nav-all').title = state.all ? 'Показывать только выбранную группу' : 'Показать параметры всех групп одним списком';
-  $$('button', nav).forEach((b, i) => { b.classList.toggle('dot', !!$('.ctl.changed', gs[i])); b.title = `${GROUPS[gs[i].dataset.gi].name}: ${foldSummary(gs[i])}`; });
+  $$('button', nav).forEach((b, i) => { const d = GROUPS[gs[i].dataset.gi]; b.classList.toggle('dot', !!$('.ctl.changed', gs[i])); b.title = tileTitle(d); });
+  fitTiles();
   spyNav();
 }
 const markNav = i => $$('#side-nav button').forEach((b, k) => { b.classList.toggle('on', k === i); b.setAttribute('aria-pressed', String(k === i)); });
@@ -2286,4 +2356,8 @@ async function init() {
 }
 let rz = null;
 window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (!META) return; render(state.tab); if (state.tab === 'sens') { renderSens(); renderFam(); } }, 120); });
+/* подписи плиток подогнаны по ширине: её меняют и окно, и сворачивание панели, и загрузка шрифта */
+const refit = () => { if (META) fitTiles(); };
+if (window.ResizeObserver) new ResizeObserver(refit).observe($('#side-nav'));
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);
 init().catch(e => { setStatus('err', 'сервер недоступен'); console.error(e); });
