@@ -1004,6 +1004,18 @@ check('линейная модель с ЭЦН: пояснения называ�
       and f'С линейной моделью ({_rh8["variants"][0]["t_wh"]:.0f} °C на устье)' in _mh8 and 'Коэффициенты теплопередачи U: ниже насоса' in _mh8 and 'температуропроводность породы' in _mh8,
       f'на устье {_vl8["t_wh"]:.1f} °C при заданных {E.Case().t_wh:.0f}')
 
+_mg9 = ' '.join(m['text'] for m in E.calc_temp(E.Case(lift='esp', t_model=2))['messages'])
+_vg9 = E.calc_temp(E.Case(lift='natural', t_model=2))['variants']
+check('линейная модель и геотерма: температура на забое равна пластовой; забой расчетной модели и графики «от дебита» и «прогрев» показаны только вместе с расчетной моделью',
+      abs(_vg9[0]['t_wf'] - E.Case().t_res) < 1e-9 and abs(_vg9[1]['t_wf'] - E.Case().t_res) < 1e-9 and abs(_vg9[2]['t_wf'] - E.Case().t_res) > 0.5
+      and 'const jt = shown(hot) &&' in _w8['app.js'] and 'const calcOn = r.model === 1 || all' in _w8['app.js'] and "if (!calcOn) noCalc($('#ch-t-q')" in _w8['app.js']
+      and "if (!calcOn) noCalc($('#ch-t-warm')" in _w8['app.js'] and 'Температура потока на устье от дебита' in _w8['index.html']
+      and 'По расчетной модели в диапазоне дебитов скважины' in _mg9 and 'на графике температура' not in _mg9,
+      f'забой: линейная {_vg9[0]["t_wf"]:.1f}, геотерма {_vg9[1]["t_wf"]:.1f}, расчетная {_vg9[2]["t_wf"]:.1f} °C')
+check('окно ниже нужной высоты: блок графиков получает высоту видимой области, привязки прокрутки нет',
+      'const fitH = Math.max(avail, Math.min(need, Math.max(560, main.clientHeight)));' in _w8['app.js'] and "rowPlan(page, ch, two ? 0 : fitH);" in _w8['app.js']
+      and 'scroll-snap' not in _w8['style.css'] and 'Хасан-Кабир, как в Unifloc VBA</span>' in _w8['index.html']
+      and "tile: 'ЭЦН'" in _w8['app.js'] and 'Насос ЭЦН' not in _w8['app.js'])
 _yo8 = []
 for _d8, _ds8, _fs8 in _os.walk(_root):
     _ds8[:] = [d for d in _ds8 if d not in ('vendor', '__pycache__', '.git', '.github')]

@@ -535,11 +535,11 @@ body:not(.m-mid):not(.m-flow) .info > .card:last-of-type { flex: 1 0 auto; }
 .cab-row.tmp .cab-track { height: 14px; }
 .cab-row.ann .cab-val { font-size: 14px; } .cab-row.tmp .cab-val { font-size: 20px; }
 /* «Модели рядом»: строка в три яруса (название и результат, подпись и дебит, полоса), чтобы три модели и примечание помещались в карточку половинной высоты */
-.cab-row.tmp { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'name val' 'sub q' 'track track'; row-gap: 3px; column-gap: 10px; padding: 5px 12px 7px; align-items: baseline; }
+.cab-row.tmp { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'name val' 'sub q' 'track track'; row-gap: 3px; column-gap: 10px; padding: 4px 12px 5px; align-items: baseline; }
 .cab-row.tmp .cab-val { line-height: 1.15; white-space: nowrap; } .cab-row.tmp .cab-name { white-space: nowrap; }
 .cab-row.tmp .cab-sub { grid-area: sub; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cab-row.tmp .cab-q { grid-area: q; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--ink-2); }
-.cab-row.tmp .cab-track { height: 8px; margin-top: 3px; align-self: center; }
+.cab-row.tmp .cab-track { height: 8px; margin-top: 2px; align-self: center; }
 .cab-row.ann:hover, .cab-row.tmp:hover { background: var(--soft-2); }
 .cab-row.on, .cab-row.on:hover { background: var(--accent-soft); border-color: var(--accent-line); }
 .cab-row.on .cab-track { background: var(--panel); }
@@ -593,6 +593,8 @@ body:not(.m-mid):not(.m-flow) .g-fam:has(> .placeholder) { grid-template-rows: m
 body:not(.m-mid):not(.m-flow) .g-fam:has(> .fam-msgs) { grid-template-rows: minmax(0, 1fr) auto; }
 body:not(.m-mid):not(.m-flow) .fam-msgs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
 body:not(.m-mid):not(.m-flow) .s-tips .tips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 34px; }
+/* вкладка «Температура»: пояснение на месте графика, которого у выбранной модели нет */
+#page-temp .ch.placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 0 9%; font-size: 13px; line-height: 1.45; border: 1px dashed var(--line); border-radius: 8px; }
 #page-sens .placeholder { flex: 1; display: grid; place-items: center; min-height: 160px; font-size: 14px; border: 1px dashed var(--line); border-radius: 8px; }
 .g-fam:has(> .placeholder) > #ch-fam-q { display: none; }
 

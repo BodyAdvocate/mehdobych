@@ -139,8 +139,11 @@ function layoutMode() {
       const need = page.classList.contains('zoomed') ? 0 : (page.id === 'page-bench' || page.id === 'page-sep' || page.id === 'page-motor' || page.id === 'page-choke' || page.id === 'page-ann'
         || page.id === 'page-pvt' || page.id === 'page-temp' || (page.id === 'page-prof' && state.profV === 'all')) ? 630 : 0;
       const two = document.body.classList.contains('two') && ch.classList.contains('c-pvt') && !ch.classList.contains('one') && !page.classList.contains('zoomed');
-      ch.style.height = !two && (MODE === 'mid' || (MODE === 'wide' && avail < need)) ? Math.max(avail, need) + 'px' : '';
-      rowPlan(page, ch, two ? 0 : Math.max(avail, need));
+      // графикам не хватает высоты под плитками и полосой: блок графиков получает высоту видимой области (не меньше 560 и не больше need),
+      // после прокрутки вниз он виден целиком, карточки нижнего ряда не обрезаются
+      const fitH = Math.max(avail, Math.min(need, Math.max(560, main.clientHeight)));
+      ch.style.height = !two && (MODE === 'mid' || (MODE === 'wide' && avail < need)) ? fitH + 'px' : '';
+      rowPlan(page, ch, two ? 0 : fitH);
     }
   }
 }
@@ -204,7 +207,7 @@ const GROUPS = [   // tile: название плитки группы; show: ч
   { name: 'Поток', tile: 'Поток', sub: 'обводненность, ГФ', color: C.vlp, items: ['fw', 'auto:rp'], show: ['fw', '+rp'], only: 'pvt' },
   { name: 'Условия', tile: 'Условия', sub: 'пласт и устье', color: C.ipr, items: ['p_res', 't_res', 't_wh'], show: ['-p_res', '-t_res'], only: 'pvt' },
   { name: 'Скважина', tile: 'Ствол и трубы', sub: 'глубина, НКТ, устье', color: C.vlp, items: ['h_perf', 'p_wh', 'link:choke', 'sel:d_tub', 'sel:d_cas', 'sel:corr'], show: ['h_perf', 'sel:d_tub', 'sel:d_cas', 'p_wh'], hide: 'pvt bench sep motor ann' },
-  { name: 'ЭЦН', tile: 'Насос ЭЦН', sub: 'ступени, частота', color: C.pump, esp: true, items: ['sel:pump_id', 'stages', 'freq', 'h_pump', 'sel:gas_sep', 'p_cas', 'link:ann', 'link:sep', 'link:bench'], show: ['sel:pump_id', 'stages', 'freq', 'h_pump'] },
+  { name: 'ЭЦН', tile: 'ЭЦН', sub: 'ступени, частота', color: C.pump, esp: true, items: ['sel:pump_id', 'stages', 'freq', 'h_pump', 'sel:gas_sep', 'p_cas', 'link:ann', 'link:sep', 'link:bench'], show: ['sel:pump_id', 'stages', 'freq', 'h_pump'] },
 ];
 const HEAT_KEYS = ['k_form', 'c_form', 'rho_form', 'k_cem', 'k_tub', 'k_cas', 'h_liq', 'h_gas', 'h_conv'];
 const SELECTS = {
@@ -1617,7 +1620,7 @@ function renderTemp() {
   const v = (o, k) => (o && o.ok && o[k] != null ? o[k] : null);
   let h = kpi('T на устье', v(cur, 't_wh'), '°C', 0, { cls: 'lead' + (cur.ok ? '' : ' bad'), sub: cur.ok ? (r.model === 1 ? 'расчет теплообмена' : r.model === 2 ? (esp ? 'порода + нагрев в насосе' : 'как порода у поверхности') : esp ? `задано ${fmt(c.t_wh)} + нагрев в насосе` : 'задано') : 'скважина не работает', title: 'Температура потока на устье по выбранной модели' });
   h += kpi(r.model === 1 ? 'По линейной' : 'По расчетной', v(oth, 't_wh'), '°C', 0, { sub: oth.ok && cur.ok ? `разница ${fmt(Math.abs(oth.t_wh - cur.t_wh))} °C` : (oth.ok ? '' : 'точки нет'), title: 'Температура на устье по другой модели' });
-  h += kpi('T пласта', c.t_res, '°C', 0, { sub: r.model === 1 && cur.ok ? `на забое ${fmt(cur.t_wf)} °C · ${fmt((c.t_res - c.t_amb) / c.h_perf * 100, 1)} °C/100 м` : `задана · геотерма ${fmt((c.t_res - c.t_amb) / c.h_perf * 100, 1)} °C/100 м`, title: 'Пластовая температура задается (вкладка «Флюид» или группа «Пласт и устье»). Геотерма: от породы у поверхности до пласта' });
+  h += kpi('T пласта', c.t_res, '°C', 0, { sub: r.model === 1 && cur.ok ? `на забое ${fmt(cur.t_wf)} °C · ${fmt((c.t_res - c.t_amb) / c.h_perf * 100, 1)} °C/100 м` : `геотерма ${fmt((c.t_res - c.t_amb) / c.h_perf * 100, 1)} °C/100 м`, title: 'Пластовая температура задается (вкладка «Флюид» или группа «Пласт и устье»). Геотерма: от породы у поверхности до пласта' });
   h += kpi('T на приеме', esp ? v(cur, 't_int') : null, '°C', 0, { sub: esp ? (r.model === 1 ? 'расчет' : 'по прямой') : 'насоса нет' });
   h += kpi('Нагрев в насосе', esp && cur.ok ? cur.t_dis - cur.t_int : null, '°C', 1, { sub: esp && cur.ok ? `на выкиде ${fmt(cur.t_dis)} °C` : '', title: 'Потери насоса уходят в жидкость' });
   h += kpi('Потеряно до устья', hot.ok ? (esp ? hot.t_dis : hot.t_wf) - hot.t_wh : null, '°C', 0, { sub: 'по расчетной модели', title: esp ? 'От выкида насоса до устья' : 'От забоя до устья' });
@@ -1638,7 +1641,7 @@ function renderTemp() {
   const mk = [], hl = [];
   if (cur.ok) mk.push({ x: cur.t_wh, y: 0, color: col[r.model], pulse: true, label: `устье ${fmt(cur.t_wh)} °C` });
   // пласт и забой: в расчетной модели поток на депрессии меняет температуру, подпись одна на две точки
-  const jt = hot.ok && Math.abs(hot.t_wf - c.t_res) >= 0.5;
+  const jt = shown(hot) && Math.abs(hot.t_wf - c.t_res) >= 0.5;   // в линейной модели и по геотерме температура на забое равна пластовой
   mk.push({ x: c.t_res, y: c.h_perf, color: C.ink, r: 4.5, note: jt ? '' : `Tпл ${fmt(c.t_res)}` }, { x: c.t_amb, y: 0, color: C.base, r: 4, note: `порода ${fmt(c.t_amb)}` });
   if (jt) mk.push({ x: hot.t_wf, y: c.h_perf, color: TCALC, r: 4.5, note: `Tпл ${fmt(c.t_res)} → забой ${fmt(hot.t_wf)}`, noteColor: C.ink });
   if (esp) hl.push({ y: c.h_pump, color: C.pump, label: 'насос' });
@@ -1654,7 +1657,17 @@ function renderTemp() {
   const hl2 = [{ y: c.t_amb, color: C.base, label: `порода у поверхности ${fmt(c.t_amb)} °C` }];
   if (shown(lin)) hl2.push({ y: lin.t_wh, color: TLIN, label: `линейная: ${fmt(lin.t_wh)} °C` });
   if (shown(geo) && esp) hl2.push({ y: geo.t_wh, color: TGEO, label: `по геотерме: ${fmt(geo.t_wh)} °C` });
-  Chart.draw($('#ch-t-q'), { height: CH(300), series: s, xMin: 0, xMax: r.q_aof, yMin: 0, yMax: Math.ceil(Math.max(c.t_res, ...tq) * 1.08 / 10) * 10,
+  /* Зависимости от дебита и от времени работы есть только в расчетной модели. Если выбрана другая и на графиках показана только она,
+     вместо кривых расчетной модели стоит пояснение: иначе график читается как свойство выбранной модели */
+  const calcOn = r.model === 1 || all, mName = r.model === 2 ? 'модели по геотерме' : 'линейной модели';
+  const noCalc = (host, text) => {
+    host.className = 'ch placeholder';
+    host.innerHTML = `<span>${text}</span><button type="button" class="linkbtn">Показать расчетную модель</button>`;
+    $('button', host).addEventListener('click', () => { state.tempAll = true; save(); renderTemp(); });
+  };
+  for (const id of ['ch-t-q', 'ch-t-warm']) if (calcOn) $('#' + id).className = 'ch';
+  if (!calcOn) noCalc($('#ch-t-q'), `В ${mName} теплообмен потока с породой не считается, зависимость температуры на устье от дебита не строится.${cur.ok ? ` На устье ${fmt(cur.t_wh)} °C${esp ? ', включая нагрев в насосе' : ''}.` : ''} Зависимость от дебита дает расчетная модель.`);
+  else Chart.draw($('#ch-t-q'), { height: CH(300), series: s, xMin: 0, xMax: r.q_aof, yMin: 0, yMax: Math.ceil(Math.max(c.t_res, ...tq) * 1.08 / 10) * 10,
     xLabel: 'Дебит жидкости, м³/сут', yLabel: 'Температура, °C', xName: 'Q', xUnit: 'м³/сут', yUnit: '°C', hlines: hl2,
     markers: hot.ok ? [{ x: hot.q, y: hot.t_wh, color: TCALC, pulse: r.model === 1, label: `${fmt(hot.q, 1)} м³/сут: ${fmt(hot.t_wh)} °C` }] : [] });
 
@@ -1676,11 +1689,12 @@ function renderTemp() {
 
   /* 4. прогрев после запуска */
   const Wm = r.warm;
-  $('#temp-warm-note').textContent = Wm ? `дебит ${fmt(hot.q, 1)} м³/сут` : 'рабочей точки нет';
-  if (Wm) {
+  $('#temp-warm-note').textContent = !calcOn ? '' : Wm ? `дебит ${fmt(hot.q, 1)} м³/сут` : 'рабочей точки нет';
+  if (!calcOn) noCalc($('#ch-t-warm'), `В ${mName} температура на устье от времени работы не зависит. Прогрев породы вокруг ствола после запуска считает только расчетная модель.`);
+  else if (Wm) {
     const tw = fin(Wm.t_wh), dMax = Wm.days[Wm.days.length - 1];
     const tNow = Wm.t_wh[Wm.days.findIndex(d => Math.abs(d - c.t_days) < 1e-9)];
-    Chart.draw($('#ch-t-warm'), { height: CH(300), series: [{ name: 'температура на устье', color: TCALC, width: W(1), x: Wm.days, y: Wm.t_wh, unit: '°C' }],
+    Chart.draw($('#ch-t-warm'), { height: CH(300), series: [{ name: r.model !== 1 ? 'расчетная модель, на устье' : 'температура потока на устье', color: TCALC, width: W(1), x: Wm.days, y: Wm.t_wh, unit: '°C' }],
       xMin: 0, xMax: dMax, yMin: Math.floor(Math.min(c.t_amb, ...tw) / 10) * 10, yMax: Math.ceil(Math.max(...tw) * 1.1 / 10) * 10,
       xLabel: 'Время работы после запуска, сут', yLabel: 'Температура на устье, °C', xName: 't', xUnit: 'сут', yUnit: '°C',
       hlines: [{ y: c.t_amb, color: C.base, label: 'порода у поверхности' }],
@@ -1701,7 +1715,7 @@ function renderTemp() {
   if (esp) rows = rj + rowt(C.vlp, `${from} → прием: по колонне`, o.ok ? t0 - o.t_int : null) + rowt(C.pump, 'насос: потери греют жидкость', o.ok ? o.t_int - o.t_dis : null)
     + rowt(col[r.model], 'выкид → устье: по НКТ', o.ok ? o.t_dis - o.t_wh : null);
   else rows = rj + rowt(col[r.model], `${from} → устье: по НКТ`, o.ok ? t0 - o.t_wh : null);
-  $('#temp-chain').innerHTML = `<div class="bal-row"><span>Температура потока, °C (${names[r.model]} модель)</span></div><div class="bal-chain top">${chain}</div>
+  $('#temp-chain').innerHTML = `<div class="bal-row"><span>Температура потока, °C (${r.model === 2 ? 'модель по геотерме' : names[r.model] + ' модель'})</span></div><div class="bal-chain top">${chain}</div>
     <div class="bal-row"><span>Где она меняется</span></div><ul class="bal-legend">${rows}</ul>
     <div class="bal-note">${o.ok ? 'минус: поток остывает, плюс: греется' : 'рабочей точки нет'}</div>`;
   renderMsgs($('#msg-temp'), r.messages);

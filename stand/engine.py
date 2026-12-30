@@ -3155,7 +3155,8 @@ def _messages_temp(c: Case, r: dict) -> list:
     bq = r['by_q']
     vals = [v for v in bq['t_wh'] if v is not None]
     if len(vals) >= 2:
-        m.append({'level': 'info', 'text': f'В диапазоне дебитов на графике температура на устье меняется от {min(vals):.0f} до {max(vals):.0f} °C. '
+        m.append({'level': 'info', 'text': ('В диапазоне дебитов на графике' if c.t_model == 1 else 'По расчетной модели в диапазоне дебитов скважины')
+                  + f' температура на устье меняется от {min(vals):.0f} до {max(vals):.0f} °C. '
                   'По ней на практике оценивают дебит и замечают остановку скважины.'})
     if c.pvt_corr == 1 and hot['ok'] and hot['t_wh'] < T_MCCAIN_MIN:
         m.append({'level': 'info', 'text': f'Набор Маккейна не считается ниже {T_MCCAIN_MIN:.0f} °C: у устья свойства флюида взяты как при {T_MCCAIN_MIN:.0f} °C.'})
