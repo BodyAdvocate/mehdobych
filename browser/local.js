@@ -1,9 +1,9 @@
-/* Мехдобыч в браузере: вместо запросов к серверу интерфейс зовёт расчёт в соседних потоках (Web Worker, worker.js).
+/* Мехдобыч в браузере: вместо запросов к серверу интерфейс зовет расчет в соседних потоках (Web Worker, worker.js).
    Этот файл подключается только в папке site/. Локальная версия (python run.py) работает без него.
 
-   Потоков один или два. Python в потоке нельзя прервать на середине расчёта, поэтому второй поток нужен, чтобы
+   Потоков один или два. Python в потоке нельзя прервать на середине расчета, поэтому второй поток нужен, чтобы
    последний вариант параметров начинал считаться сразу, пока первый досчитывает устаревший. В очереди от каждой
-   «полосы» (пересчёт вкладки, сводка по флюиду, торнадо, семейство) держится только последний запрос, прежний
+   «полосы» (пересчет вкладки, сводка по флюиду, торнадо, семейство) держится только последний запрос, прежний
    отменяется. Каждый поток загружает свой Python, поэтому второй запускается после первого и только там, где
    4 ядра и 4 ГБ памяти или больше, и не на телефоне. Число потоков можно задать в адресе: ?workers=1 или ?workers=2. */
 'use strict';
@@ -15,7 +15,7 @@
   box.style.cssText = 'position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:var(--bg);font:14px/1.45 var(--font);color:var(--ink)';
   box.innerHTML = '<div style="width:min(440px,86vw);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:22px 24px">'
     + '<div style="font-size:20px;font-weight:650">Мехдобыч</div>'
-    + '<div id="boot-text" style="margin-top:10px;color:var(--ink-2)">Запускаю расчётное ядро</div>'
+    + '<div id="boot-text" style="margin-top:10px;color:var(--ink-2)">Запускаю расчетное ядро</div>'
     + '<div style="margin-top:10px;height:6px;border-radius:3px;background:var(--soft-2);overflow:hidden"><div id="boot-bar" style="height:100%;width:4%;background:var(--accent);transition:width .4s"></div></div>'
     + '<div id="boot-note" style="margin-top:12px;font-size:12px;color:var(--ink-3)">Стенд считает прямо в браузере, без сервера. В первый раз загружается около 30 МБ, это может занять до минуты. Дальше страница открывается из кэша.</div></div>';
   document.body.appendChild(box);
@@ -23,7 +23,7 @@
   const bar = w => { box.querySelector('#boot-bar').style.width = w + '%'; };
   const fail = msg => {
     if (!box.isConnected) document.body.appendChild(box);
-    text('Не получилось запустить расчёт');
+    text('Не получилось запустить расчет');
     box.querySelector('#boot-bar').style.background = 'var(--bad)';
     box.querySelector('#boot-note').textContent = msg;
   };
@@ -39,15 +39,15 @@
     const phone = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || '');
     return cores >= 4 && !(mem < 4) && !phone ? 2 : 1;
   })();
-  const pool = [];    // потоки расчёта: { w, ready, job }
+  const pool = [];    // потоки расчета: { w, ready, job }
   const queue = [];   // запросы, которые ждут свободный поток
   let seq = 0, booted = false;
 
   const live = () => pool.filter(s => s.ready);
   const notify = () => window.dispatchEvent(new CustomEvent('stand-workers', { detail: live().length }));
-  const superseded = () => { const e = new Error('запрос заменён более новым'); e.superseded = true; return e; };
+  const superseded = () => { const e = new Error('запрос заменен более новым'); e.superseded = true; return e; };
 
-  // свободному потоку отдаём самый старый запрос из очереди; первый поток в приоритете, у него тёплый кэш
+  // свободному потоку отдаем самый старый запрос из очереди; первый поток в приоритете, у него теплый кэш
   function pump() {
     for (const s of pool) {
       if (!queue.length) return;
@@ -57,7 +57,7 @@
       s.w.postMessage({ id: job.id, path: job.path, body: job.body });
     }
   }
-  // поток сломался: его запрос отдаём с ошибкой, остальные потоки считают дальше
+  // поток сломался: его запрос отдаем с ошибкой, остальные потоки считают дальше
   function drop(s, why) {
     const i = pool.indexOf(s);
     if (i >= 0) pool.splice(i, 1);
@@ -65,7 +65,7 @@
     if (s.job) { s.job.rej(new Error(why)); s.job = null; }
     notify();
     if (!pool.length && booted) {
-      fail('Поток расчёта остановился (' + why + '). Обновите страницу.');
+      fail('Поток расчета остановился (' + why + '). Обновите страницу.');
       while (queue.length) queue.shift().rej(new Error(why));
       return;
     }
@@ -100,21 +100,21 @@
       s.job = null;
       const r = JSON.parse(m.json);
       if (r.ok) {
-        // сколько шёл расчёт и был ли ответ из кэша: по этому интерфейс решает, считать ли на ходу ползунка
+        // сколько шел расчет и был ли ответ из кэша: по этому интерфейс решает, считать ли на ходу ползунка
         if (r.data && typeof r.data === 'object' && r.ms != null) Object.defineProperty(r.data, '_calc', { value: { ms: r.ms, cached: !!r.cached } });
         job.res(r.data);
       } else { if (r.trace) console.error(r.trace); job.rej(new Error(r.error)); }
       pump();
     };
     s.w.onerror = ev => {
-      const m = ev.message || 'ошибка в потоке расчёта';
+      const m = ev.message || 'ошибка в потоке расчета';
       if (main && !s.ready) { fail(m); noReady(new Error(m)); return; }
       drop(s, m);
     };
   }
 
   if (location.protocol === 'file:') {
-    const m = 'Страница открыта как файл с диска, так браузер не даёт запустить расчёт. Откройте её с сайта или запустите в этой папке «python -m http.server» и зайдите на http://localhost:8000';
+    const m = 'Страница открыта как файл с диска, так браузер не дает запустить расчет. Откройте ее с сайта или запустите в этой папке «python -m http.server» и зайдите на http://localhost:8000';
     fail(m); noReady(new Error(m));
   } else {
     spawn(true);
@@ -124,7 +124,7 @@
     version: VER,
     workers: () => live().length,   // сколько потоков готово считать
     // тот же вызов, что запрос к серверу: путь метода и тело, в ответ готовый объект.
-    // lane: из запросов этой полосы в очереди остаётся только последний, прежний получает ошибку с полем superseded
+    // lane: из запросов этой полосы в очереди остается только последний, прежний получает ошибку с полем superseded
     call: async (path, body, lane) => {
       await ready;
       return new Promise((res, rej) => {

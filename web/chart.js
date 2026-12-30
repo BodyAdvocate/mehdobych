@@ -1,4 +1,8 @@
 /* Мини-библиотека графиков на SVG. Без зависимостей, работает офлайн. */
+/* Десятичный разделитель один на весь интерфейс: числа на экране, подписи графиков, поля ввода. Группы разрядов разделяет пробел.
+   В сообщениях расчета тот же знак задает DEC в stand/engine.py */
+const DEC = '.';
+const numLoc = (v, opt) => v.toLocaleString('ru-RU', opt).replace(',', DEC);
 const Chart = (() => {
   const NS = 'http://www.w3.org/2000/svg';
   const el = (tag, attrs = {}, parent) => {
@@ -10,7 +14,7 @@ const Chart = (() => {
   const fmt = (v, d) => {
     if (v == null || !isFinite(v)) return '—';
     if (d == null) d = Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2;
-    return v.toLocaleString('ru-RU', { minimumFractionDigits: 0, maximumFractionDigits: d });
+    return numLoc(v, { minimumFractionDigits: 0, maximumFractionDigits: d });
   };
 
   function niceStep(span, n) {
@@ -84,8 +88,8 @@ const Chart = (() => {
             series: [{name, color, x, y, dash, width, axis, opacity, legend, unit}],
             bands: [{x0, x1, color, label}], hlines: [{y, color, dash, label}], vlines: [{x, color, dash, label, row}],
             markers: [{x, y, color, hollow, label, axis}], xUnit, yUnit, height } */
-  /* Плавный переход: если график тот же, а числа другие, старые кривые и точка перетекают в новые за 0,18 с.
-     Точка при этом всё время лежит на пересечении своих кривых: сдвигаются данные, а не картинка */
+  /* Плавный переход: если график тот же, а числа другие, старые кривые и точка перетекают в новые за 0.18 с.
+     Точка при этом все время лежит на пересечении своих кривых: сдвигаются данные, а не картинка */
   const MOVE_MS = 180, still = window.matchMedia('(prefers-reduced-motion: reduce)');
   const mix = (a, b, k) => typeof a === 'number' && typeof b === 'number' && isFinite(a) && isFinite(b) ? a + (b - a) * k : b;
   const mixArr = (a, b, k) => b.map((v, i) => mix(a[i], v, k));
@@ -156,8 +160,8 @@ const Chart = (() => {
       lg.appendChild(it);
     }
     host.appendChild(lg);
-    // высота 'fit': занять всё место, что осталось в контейнере под легендой
-    // карточка уже 260 px: рисунок ужимается по ширине, поэтому высоту берём с запасом, чтобы он занял её целиком
+    // высота 'fit': занять все место, что осталось в контейнере под легендой
+    // карточка уже 260 px: рисунок ужимается по ширине, поэтому высоту берем с запасом, чтобы он занял ее целиком
     const sq = Math.max(1, W / (host.clientWidth || W));
     const H = cfg.height === 'fit' ? Math.max(150, Math.floor((host.clientHeight - lg.offsetHeight - 2) * sq)) : (cfg.height || 380);
     const small = H < 250;
@@ -419,7 +423,7 @@ const Chart = (() => {
     const cl = (v, a, b) => Math.min(b, Math.max(a, v));
     const px = v => sx(cl(Math.log10(Math.max(v, 1e-12)), mp.x0, mp.x1)), py = v => sy(cl(Math.log10(Math.max(v, 1e-12)), mp.y0, mp.y1));
     // фон: в каждой строке соседние ячейки одного режима сливаются в один прямоугольник
-    const cw = pw / mp.nx, chh = ph / mp.ny, g = el('g', { opacity: 0.2 }, svg);   // прозрачность у группы: нахлёст прямоугольников не даёт полос
+    const cw = pw / mp.nx, chh = ph / mp.ny, g = el('g', { opacity: 0.2 }, svg);   // прозрачность у группы: нахлест прямоугольников не дает полос
     for (let iy = 0; iy < mp.ny; iy++) {
       const row = mp.cells[iy];
       for (let a = 0; a < mp.nx;) {
@@ -430,7 +434,7 @@ const Chart = (() => {
       }
     }
     // сетка по декадам и подписи
-    const tick = k => (Math.pow(10, k)).toLocaleString('ru-RU', { maximumFractionDigits: 3 });
+    const tick = k => numLoc(Math.pow(10, k), { maximumFractionDigits: 3 });
     for (let k = Math.ceil(mp.x0); k <= mp.x1; k++) {
       el('line', { class: 'grid', x1: sx(k), x2: sx(k), y1: m.t, y2: m.t + ph }, svg);
       el('text', { x: sx(k), y: m.t + ph + 16, 'text-anchor': 'middle', class: 'tick' }, svg).textContent = tick(k);
@@ -560,7 +564,7 @@ const Chart = (() => {
       const f = v => v.toFixed(1);
       return dt => {
         const ph = phase[o.key] = ((phase[o.key] || 0) + dt / T) % 1;
-        for (const c of cores) {   // кольцевой: газ в центре, плёнка жидкости по стенке
+        for (const c of cores) {   // кольцевой: газ в центре, пленка жидкости по стенке
           const k = o.w * .34, L = [], Rr = [];
           for (let y = c.a; y <= c.b; y += 5) {
             const e = k + 1.5 * Math.sin(y / 9 + clock * 7) + .8 * Math.sin(y / 4.3 + clock * 11);
@@ -584,7 +588,7 @@ const Chart = (() => {
             const n = Math.min(R * 1.5, L * .8), t = q.y - L / 2, x = o.cx, k = Math.min(3, L * .2);
             s.setAttribute('d', `M${f(x - R)} ${f(t + n)}C${f(x - R)} ${f(t + n * .35)} ${f(x - R * .55)} ${f(t)} ${f(x)} ${f(t)}S${f(x + R)} ${f(t + n * .35)} ${f(x + R)} ${f(t + n)}V${f(t + L - k)}Q${f(x + R)} ${f(t + L)} ${f(x + R - k)} ${f(t + L)}H${f(x - R + k)}Q${f(x - R)} ${f(t + L)} ${f(x - R)} ${f(t + L - k)}Z`);
             s.setAttribute('fill', PAL.panel); s.setAttribute('stroke', PAL.flowEdge); s.setAttribute('stroke-width', 1); s.setAttribute('opacity', 1);
-          } else if (q.code === 'liq') {   // свободного газа нет: только стрелки, куда и как быстро течёт жидкость
+          } else if (q.code === 'liq') {   // свободного газа нет: только стрелки, куда и как быстро течет жидкость
             s.setAttribute('d', `M${f(o.cx - 4.5)} ${f(q.y + 2.5)}l4.5 -5l4.5 5`);
             s.setAttribute('fill', 'none'); s.setAttribute('stroke', PAL.flowEdge); s.setAttribute('stroke-width', 1.6); s.setAttribute('opacity', (q.edge * .8).toFixed(2));
           } else s.setAttribute('d', '');
@@ -668,7 +672,7 @@ const Chart = (() => {
         el('title', {}, r).textContent = s.tip;
       }
     };
-    if (fl && esp) part('cas', d.h_pump, d.h_perf, casW - 3, y(d.h_pump), yb - 2, fl.nt, fl.h.length);   // под насосом поток идёт по колонне
+    if (fl && esp) part('cas', d.h_pump, d.h_perf, casW - 3, y(d.h_pump), yb - 2, fl.nt, fl.h.length);   // под насосом поток идет по колонне
     // перфорация и приток
     for (const k of [-1, 0, 1]) for (const sgn of [-1, 1]) {
       const xw = cx + sgn * casW / 2;
@@ -683,7 +687,7 @@ const Chart = (() => {
     el('rect', { x: cx - tubW / 2, y: y0 - 34, width: tubW, height: yTub - y0 + 34, fill: PAL.panel, stroke: INK, 'stroke-width': 2 }, svg);
     if (!esp) el('line', { x1: cx - tubW / 2 + 1, x2: cx + tubW / 2 - 1, y1: yTub, y2: yTub, stroke: PAL.panel, 'stroke-width': 3 }, svg);
     if (fl) part('tub', 0, esp ? d.h_pump : d.h_perf, tubW - 2, y0 - 33, yTub - (esp ? 1 : 0), 0, esp ? fl.nt : fl.h.length);
-    // УЭЦН: насос, газосепаратор, приём, гидрозащита, двигатель
+    // УЭЦН: насос, газосепаратор, прием, гидрозащита, двигатель
     let yMotorTop = null;
     if (esp) {
       const avail = yp - rb / 2 - yTub - 6;

@@ -1,5 +1,5 @@
 :root {
-  /* цвета задаёт web/palette.js: там вся палитра стенда */
+  /* цвета задает web/palette.js: там вся палитра стенда */
   --r: 12px;
   --font: "Golos Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;   /* web/fonts.css */
   --font-num: "Sofia Sans Semi Condensed", "Golos Text", "Segoe UI", system-ui, sans-serif;           /* числа, оси графиков */
@@ -39,7 +39,7 @@ button, select, input { font: inherit; color: inherit; }
 .preset-row { display: flex; gap: 6px; margin-top: 5px; }
 .preset-row select { flex: 1; min-width: 0; }
 .note { font-size: 12px; color: var(--ink-2); margin-top: 6px; line-height: 1.35; }
-select, input[type=number] { border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; background: var(--panel); }
+select, input.num { border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; background: var(--panel); }
 select:focus-visible, input:focus-visible, button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
 input[type=range]:focus-visible { outline-offset: 4px; border-radius: 4px; }
 .group { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 7px; }
@@ -63,13 +63,13 @@ input[type=range]:focus-visible { outline-offset: 4px; border-radius: 4px; }
 .work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 292px; gap: 12px; }
 .work.solo { grid-template-columns: minmax(0, 1fr); }
 .charts { display: grid; gap: 12px; min-height: 0; min-width: 0; }
-/* пересчёт идёт или ждёт, пока отпустят ползунок: графики и плитки бледнеют, чтобы старое не принимали за новое.
-   Задержка, чтобы быстрый расчёт не мигал */
+/* пересчет идет или ждет, пока отпустят ползунок: графики и плитки бледнеют, чтобы старое не принимали за новое.
+   Задержка, чтобы быстрый расчет не мигал */
 .tab-page .charts, .tab-page .kpis { transition: opacity .15s; }
 body.calc .tab-page .charts, body.calc .tab-page .kpis { opacity: .5; transition: opacity .2s .25s; }
 .c-nat { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .c-esp { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-/* ЭЦН на широком экране: пять графиков и пояснения в сетке 3 x 2, всё на одном экране */
+/* ЭЦН на широком экране: пять графиков и пояснения в сетке 3 x 2, все на одном экране */
 body.esp-3 #page-esp .work { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); }
 body.esp-3 #page-esp .charts { display: contents; }
 /* ЭЦН на экране поуже: две колонки, на экране четыре графика, пятый ниже во всю ширину; плитки и пояснения остаются на месте */
@@ -200,7 +200,7 @@ label.inline select { padding: 4px 6px; }
 .chip { flex: none; border: 1px solid var(--line); background: var(--soft); color: var(--ink-2); border-radius: 999px; padding: 1px 9px 2px; font-size: 11px; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s; }
 .chip:hover { background: var(--soft-2); color: var(--ink); }
 .chip.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); }
-.ctl.is-auto input[type=number] { color: var(--ink-3); font-weight: 500; background: var(--soft); }
+.ctl.is-auto input.num { color: var(--ink-3); font-weight: 500; background: var(--soft); }
 .ctl.is-auto input[type=range] { opacity: .4; }
 .ctl.link { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 7px; }
 .linkbtn { border: 0; background: none; padding: 0; color: var(--ipr); cursor: pointer; font-size: 13px; font-weight: 550; white-space: nowrap; }
@@ -379,7 +379,7 @@ body.m-flow .c-path { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 1100px) { .pp-delta { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1500px) { .pp th, .pp td { padding: 6px 6px; } .pp tbody th { padding-left: 12px; } .pp .gbar { width: 30px; margin-left: 5px; } }
 
-/* пояснения справа можно свернуть: остаётся узкая полоса с кнопкой, графики занимают освободившееся место */
+/* пояснения справа можно свернуть: остается узкая полоса с кнопкой, графики занимают освободившееся место */
 .notes-hide { border: 0; background: none; padding: 2px 4px; font: inherit; font-size: 12px; color: var(--ink-3); cursor: pointer; border-radius: 5px; }
 .notes-hide:hover { color: var(--ink); background: var(--soft); }
 .notes-rail, .side-rail { display: none; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--panel); border-radius: var(--r); color: var(--ink-2); font: inherit; font-size: 12px;
@@ -394,7 +394,7 @@ body.no-notes.esp-3 #page-esp .work { grid-template-columns: repeat(3, minmax(0,
 body.no-notes.esp-3 #page-esp .info { grid-column: 4; grid-row: 1 / span 2; }
 body.no-notes.esp-3 #page-esp .charts > .card:nth-child(5) { grid-column: span 2; }
 body.no-notes.esp-2:not(.m-mid) #page-esp .info { max-height: none; }
-/* пояснения под графиками (средний и узкий экран): свёрнутая полоса горизонтальная */
+/* пояснения под графиками (средний и узкий экран): свернутая полоса горизонтальная */
 body.m-mid.no-notes .info, body.m-flow.no-notes .info { display: block; }
 body.m-mid .notes-rail, body.m-flow .notes-rail { writing-mode: horizontal-tb; width: 100%; min-height: 0; padding: 7px 12px; justify-content: center; }
 body.m-mid .nr-arrow, body.m-flow .nr-arrow { transform: rotate(-90deg); }
@@ -415,14 +415,14 @@ body.m-mid .nr-arrow, body.m-flow .nr-arrow { transform: rotate(-90deg); }
 .tab-page.zoomed .charts > .card:not(.z-on) { display: none; }
 .tab-page.zoomed .charts > .card.z-on { grid-row: auto !important; grid-column: auto !important; }
 body.m-flow .tab-page.zoomed .charts { grid-template-rows: none !important; }
-/* вкладка ЭЦН: своя сетка, в развёрнутом виде обычные две колонки (график и пояснения) */
+/* вкладка ЭЦН: своя сетка, в развернутом виде обычные две колонки (график и пояснения) */
 body.esp-3 #page-esp.zoomed .work { grid-template-columns: minmax(0, 1fr) 292px; grid-template-rows: minmax(0, 1fr); }
 body.esp-3 #page-esp.zoomed .charts { display: grid; }
 body.no-notes.esp-3 #page-esp.zoomed .work { grid-template-columns: minmax(0, 1fr) 30px; }
 body.no-notes.esp-3 #page-esp.zoomed .info { grid-column: 2; grid-row: 1; }
 body.esp-2 #page-esp.zoomed .charts { height: var(--esp-avail, 500px); }
 
-/* левую панель параметров тоже можно свернуть: остаётся узкая полоса с названием скважины */
+/* левую панель параметров тоже можно свернуть: остается узкая полоса с названием скважины */
 .preset-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 body.no-side .layout { grid-template-columns: 30px minmax(0, 1fr); }
 body.no-side .side { padding: 0; border: 0; background: none; overflow: visible; display: flex; }
@@ -438,7 +438,7 @@ body.m-flow .side-rail .nr-arrow { transform: rotate(90deg); }
 body.m-flow .tab-sep { display: none; }
 
 /* ================= оформление v0.22 =================
-   Масштаб на больших экранах задаёт uiScale() в app.js. Ниже: шапка, панель параметров, плитки, карточки и то,
+   Масштаб на больших экранах задает uiScale() в app.js. Ниже: шапка, панель параметров, плитки, карточки и то,
    как сводки без графика занимают высоту карточки. */
 
 /* шапка: вкладки собраны в подписанные группы */
@@ -467,8 +467,8 @@ body.m-flow .tab-sep { display: none; }
 .ctl { margin-top: 7px; }
 .ctl-top label, .ctl-top label .unit { color: var(--ink-2); }
 .ctl-top label .unit { opacity: .8; }
-select, input[type=number] { border-color: var(--line-2); transition: border-color .15s; }
-select:hover, input[type=number]:hover { border-color: var(--ink-3); }
+select, input.num { border-color: var(--line-2); transition: border-color .15s; }
+select:hover, input.num:hover { border-color: var(--ink-3); }
 .ctl-val input { font-family: var(--font-num); font-size: 16px; font-weight: 700; width: 78px; padding: 2px 7px; }
 input[type=range] { appearance: none; -webkit-appearance: none; background: none; cursor: pointer; }
 .ctl input[type=range] { height: 18px; margin-top: 3px; }
@@ -534,6 +534,12 @@ body:not(.m-mid):not(.m-flow) .info > .card:last-of-type { flex: 1 0 auto; }
 .cab-row.ann .cab-name, .cab-row.tmp .cab-name { font-size: 14px; }
 .cab-row.tmp .cab-track { height: 14px; }
 .cab-row.ann .cab-val { font-size: 14px; } .cab-row.tmp .cab-val { font-size: 20px; }
+/* «Модели рядом»: строка в три яруса (название и результат, подпись и дебит, полоса), чтобы три модели и примечание помещались в карточку половинной высоты */
+.cab-row.tmp { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'name val' 'sub q' 'track track'; row-gap: 3px; column-gap: 10px; padding: 5px 12px 7px; align-items: baseline; }
+.cab-row.tmp .cab-val { line-height: 1.15; white-space: nowrap; } .cab-row.tmp .cab-name { white-space: nowrap; }
+.cab-row.tmp .cab-sub { grid-area: sub; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cab-row.tmp .cab-q { grid-area: q; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.cab-row.tmp .cab-track { height: 8px; margin-top: 3px; align-self: center; }
 .cab-row.ann:hover, .cab-row.tmp:hover { background: var(--soft-2); }
 .cab-row.on, .cab-row.on:hover { background: var(--accent-soft); border-color: var(--accent-line); }
 .cab-row.on .cab-track { background: var(--panel); }
@@ -589,7 +595,7 @@ body:not(.m-mid):not(.m-flow) .fam-msgs { display: grid; grid-template-columns: 
 body:not(.m-mid):not(.m-flow) .s-tips .tips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 34px; }
 #page-sens .placeholder { flex: 1; display: grid; place-items: center; min-height: 160px; font-size: 14px; border: 1px dashed var(--line); border-radius: 8px; }
 .g-fam:has(> .placeholder) > #ch-fam-q { display: none; }
-.s-fam input[type=number]::-webkit-inner-spin-button { display: none; }
+
 
 /* окно средней ширины с прокруткой: параметры в две колонки, ползунки не растягиваются на весь экран */
 @media (min-width: 700px) { body.m-flow #controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; align-items: start; } }
@@ -648,7 +654,7 @@ body.m-mid .info .msg, body.m-flow .info .msg { flex: 1 1 300px; }
 /* плитки групп: название и что внутри */
 .side-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin-top: 4px; }
 .side-nav button { position: relative; min-width: 0; border: 1px solid transparent; border-radius: 8px; background: var(--soft); color: var(--ink); padding: 4px 6px 5px 12px; font: inherit; text-align: left; line-height: 1.25; cursor: pointer; }
-.side-nav button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.side-nav button.wide { grid-column: 1 / -1; }
 .side-nav b, .side-nav small { display: block; }
 .side-nav b { font-size: 13px; font-weight: 600; } .side-nav small { font-family: var(--font-num); font-size: 11px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .side-nav button::after { content: ""; position: absolute; left: 4px; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--c); }
@@ -659,7 +665,7 @@ body.m-mid .info .msg, body.m-flow .info .msg { flex: 1 1 300px; }
 #controls.one .group { border-top: 0; margin-top: 4px; padding-top: 0; }
 #controls.one .group > h3 { display: none; }   /* название группы уже есть на плитке */
 @media (min-width: 700px) {
-  body.m-flow .side-nav { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); } body.m-flow .side-nav button:last-child:nth-child(odd) { grid-column: auto; }
+  body.m-flow .side-nav { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); } body.m-flow .side-nav button.wide { grid-column: auto; }
   body.m-flow #controls.one { display: block; } body.m-flow #controls.one .group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; align-items: end; } body.m-flow #controls.one .group > p { grid-column: 1 / -1; }
 }
 .side-body > .note { margin: 9px 0 0; }
@@ -672,7 +678,7 @@ body.m-mid .info .msg, body.m-flow .info .msg { flex: 1 1 300px; }
 .ctl-val input::-webkit-inner-spin-button, .ctl-val input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }   /* стрелочки занимали место кнопки возврата, шаг есть у ползунка и клавиш */
 .ctl input[type=range] { height: 16px; margin-top: 2px; }
 .ctl-auto input[type=range] { margin: 0; }
-/* изменённый параметр: кнопка возврата в поле и риска там, где ползунок стоял у выбранной скважины */
+/* измененный параметр: кнопка возврата в поле и риска там, где ползунок стоял у выбранной скважины */
 .ctl .back { display: none; width: 20px; height: 20px; }
 .ctl.changed .back { display: grid; }
 .ctl-val .back { position: absolute; left: 3px; top: 50%; margin-top: -10px; }
@@ -691,7 +697,7 @@ body.m-flow .side-body { overflow: visible; }
   body.m-mid .c-well > .card.scroll { grid-column: 1 / -1; overflow: visible; }
   body.m-mid .c-well .pass { columns: 2; column-gap: 40px; } .c-well .pass h3 { break-after: avoid; }
 }
-/* цепочка «пласт → забой → приём → выкид → устье → линия»: пять и шесть чисел помещаются в узкую карточку, строки под ней не обрезаются */
+/* цепочка «пласт → забой → прием → выкид → устье → линия»: пять и шесть чисел помещаются в узкую карточку, строки под ней не обрезаются */
 .bal:has(.bal-chain.top) { container-type: inline-size; justify-content: safe space-evenly; }
 .bal-step { min-width: 0; }
 .bal-legend:has(li:nth-child(4)) li { padding: 5px 0 !important; }

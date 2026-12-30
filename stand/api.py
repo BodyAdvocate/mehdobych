@@ -1,4 +1,4 @@
-"""Расчётные методы стенда без сети: по пути метода и телу запроса возвращают ответ.
+"""Расчетные методы стенда без сети: по пути метода и телу запроса возвращают ответ.
 
 Этим модулем пользуются и локальный сервер (stand/server.py), и версия для браузера (Pyodide, папка site/):
 там нет ни сокетов, ни потоков, поэтому здесь только стандартные json, math и блокировка."""
@@ -16,8 +16,8 @@ from stand import engine
 from stand import motor
 from stand import annulus
 
-_lock = threading.Lock()  # расчёты идут по одному: ядро однопоточное
-_tl = threading.local()  # на поток запроса: был ли в вызове настоящий расчёт, а не ответ из кэша
+_lock = threading.Lock()  # расчеты идут по одному: ядро однопоточное
+_tl = threading.local()  # на поток запроса: был ли в вызове настоящий расчет, а не ответ из кэша
 _cache: 'OrderedDict[str, dict]' = OrderedDict()
 CACHE_SIZE = 128
 
@@ -72,7 +72,7 @@ def api(path: str, body: dict) -> dict:
         return _cached('bench', case.to_dict(), lambda: engine.calc_bench(case))
     if path == '/api/motor':
         d = case.to_dict()
-        for k in engine.MOTOR_KEYS:  # насос от электрической части не зависит: его расчёт берём из кэша
+        for k in engine.MOTOR_KEYS:  # насос от электрической части не зависит: его расчет берем из кэша
             d.pop(k, None)
         rb = _cached('bench-m', d, lambda: engine.calc_bench(case))
         return _cached('motor', case.to_dict(), lambda: motor.calc_motor(case, rb))
@@ -104,7 +104,7 @@ def api(path: str, body: dict) -> dict:
 
 
 def api_timed(path: str, body: dict) -> tuple:
-    """Тот же вызов, что api(), плюс был ли ответ целиком из кэша и сколько он шёл, мс.
+    """Тот же вызов, что api(), плюс был ли ответ целиком из кэша и сколько он шел, мс.
     По этому интерфейс решает, считать ли стенд на ходу ползунка или после того, как его отпустили."""
     _tl.miss = False
     t0 = time.perf_counter()
@@ -113,7 +113,7 @@ def api_timed(path: str, body: dict) -> tuple:
 
 
 def call_json(path: str, body: str = '') -> str:
-    """Один вызов метода строкой JSON на входе и на выходе: так стенд зовёт расчёт из браузера."""
+    """Один вызов метода строкой JSON на входе и на выходе: так стенд зовет расчет из браузера."""
     try:
         if path == '/api/meta':
             data = clean(engine.meta())
@@ -123,5 +123,5 @@ def call_json(path: str, body: str = '') -> str:
         return json.dumps({'ok': True, 'data': data}, ensure_ascii=False)
     except KeyError:
         return json.dumps({'ok': False, 'error': 'нет такого метода'}, ensure_ascii=False)
-    except Exception as e:  # расчёт не должен ронять страницу
+    except Exception as e:  # расчет не должен ронять страницу
         return json.dumps({'ok': False, 'error': f'{type(e).__name__}: {e}', 'trace': traceback.format_exc()}, ensure_ascii=False)

@@ -2,11 +2,11 @@
 
 В Unifloc VBA это класс CAmbientFormation и ветка AmbientTemp в CPipe.calc_grad, в unfpy их перенос: AmbientFormation.
 Коэффициенты теплопередачи, функция времени и длина релаксации берутся из unfpy (они сверены с VBA), а сам градиент
-температуры собран здесь: в VBA 7.6 и в unfpy у слагаемых «подъём» и «расширение» знак записан для координаты
+температуры собран здесь: в VBA 7.6 и в unfpy у слагаемых «подъем» и «расширение» знак записан для координаты
 по потоку, а труба считается в координате от устья вниз (см. NOTES_unfpy.md). Для жидкости без газа эти два
 слагаемых сокращаются при любом знаке, поэтому разница видна только там, где в потоке много свободного газа.
 
-Координата l идёт от устья вниз, поток идёт вверх:
+Координата l идет от устья вниз, поток идет вверх:
     dT/dl = Lr * (T - Tпороды) + g / cp - Cj * dP/dl - v / cp * dv/dl
 Lr = 2 * pi / (cp * w) * U * k / (k + U * f(t)): чем больше массовый расход w, тем медленнее поток остывает.
 Cj здесь в записи Unifloc (CPVT.cJT_Katm): для жидкости плюс 1 / (rho * cp), то есть с обратным знаком
@@ -20,7 +20,7 @@ from stand import _unfpy  # noqa: F401  (подключает vendor/unfpy)
 from unfpy.pipe.ambient import AmbientFormation
 
 G = 9.81
-WALL_TUB_M = 0.005    # стенка НКТ (как в расчёте затруба и по умолчанию в VBA)
+WALL_TUB_M = 0.005    # стенка НКТ (как в расчете затруба и по умолчанию в VBA)
 WALL_CAS_M = 0.008    # стенка эксплуатационной колонны
 CEMENT_M = 0.03       # наименьшая толщина цементного кольца
 BIT_R_M = 0.108       # радиус ствола под колонну 146-168 мм (долото 215,9 мм)
@@ -36,7 +36,7 @@ class Env:
                  props: dict | None = None):
         a = AmbientFormation()
         a.set_linear(t_surf, t_res, 0.0, h_res)
-        if not unifloc_radii:  # в Unifloc радиусы в расчёт не передаются: всегда НКТ 120 мм, колонна 248 мм, ствол 600 мм
+        if not unifloc_radii:  # в Unifloc радиусы в расчет не передаются: всегда НКТ 120 мм, колонна 248 мм, ствол 600 мм
             a.rti_m = d_tub_mm / 2000.0
             a.rto_m = a.rti_m + WALL_TUB_M
             a.rci_m = d_cas_mm / 2000.0
@@ -50,7 +50,7 @@ class Env:
         self.amb = a
         self.h_res = h_res
         self.t_surf, self.t_res = t_surf, t_res
-        self.h_pump = h_res if h_pump is None else h_pump   # ниже этой глубины поток идёт по колонне
+        self.h_pump = h_res if h_pump is None else h_pump   # ниже этой глубины поток идет по колонне
         self.h_dyn = self.h_pump if h_dyn is None else h_dyn  # выше этой глубины в затрубе газ, ниже жидкость
         self.td = float(a._td)
         self.u_cas = float(a.Uto_cas_Jm2secC)
@@ -95,9 +95,9 @@ def dtdl(env: Env, h: float, t: float, w_kgsec: float, cp: float, cj: float = 0.
 
 
 def ramey(env: Env, h_top: float, h_bot: float, t_bot: float, w_kgsec: float, cp: float, n: int = 13) -> tuple:
-    """Быстрая оценка температуры на участке (без подъёма и расширения, свойства постоянные): затухающая экспонента.
+    """Быстрая оценка температуры на участке (без подъема и расширения, свойства постоянные): затухающая экспонента.
 
-    Отклонение потока от породы th = T - Tпороды при подъёме на x метров: th = G / Lr + (th0 - G / Lr) * exp(-Lr * x),
+    Отклонение потока от породы th = T - Tпороды при подъеме на x метров: th = G / Lr + (th0 - G / Lr) * exp(-Lr * x),
     где G геотермический градиент. Возвращает глубины (сверху вниз) и температуры.
     """
     hs = [h_top + (h_bot - h_top) * i / (n - 1) for i in range(n)]

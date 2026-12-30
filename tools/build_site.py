@@ -2,7 +2,7 @@
 
 Запуск из корня проекта:  python tools/build_site.py
 Содержимое site/ можно выложить на любой статический хостинг (GitVerse Pages, GitHub Pages).
-Интерфейс тот же, что у локальной версии: файлы берутся из web/. Расчёт упакован в site/stand.zip."""
+Интерфейс тот же, что у локальной версии: файлы берутся из web/. Расчет упакован в site/stand.zip."""
 
 import os
 import re
@@ -22,7 +22,7 @@ def version() -> str:
 
 
 def zip_entries():
-    """Что кладём в stand.zip: (путь в архиве, путь на диске). Порядок постоянный."""
+    """Что кладем в stand.zip: (путь в архиве, путь на диске). Порядок постоянный."""
     out = []
     for base in ('stand', os.path.join('vendor', 'unfpy')):
         for d, dirs, files in os.walk(os.path.join(ROOT, base)):
@@ -37,7 +37,7 @@ def zip_entries():
 
 
 def site_index(ver: str) -> str:
-    """index.html для сайта: тот же, что в web/, плюс загрузчик расчёта и номер версии в адресах файлов (чтобы не залипал кэш)."""
+    """index.html для сайта: тот же, что в web/, плюс загрузчик расчета и номер версии в адресах файлов (чтобы не залипал кэш)."""
     s = open(os.path.join(ROOT, 'web', 'index.html'), encoding='utf-8').read()
     anchor = '<script src="chart.js"></script>'
     assert s.count(anchor) == 1, 'в web/index.html не найдено подключение chart.js'

@@ -27,7 +27,7 @@ def main() -> None:
     from stand._unfpy import HAS_NUMBA, UNFPY_VERSION
 
     print(f'Мехдобыч, стенд мехдобычи {__version__}  |  ядро unfpy {UNFPY_VERSION}  |  numba: {"есть" if HAS_NUMBA else "нет (работает, но медленнее)"}')
-    print('Прогрев расчётного ядра (первый запуск с numba может занять до минуты)...', flush=True)
+    print('Прогрев расчетного ядра (первый запуск с numba может занять до минуты)...', flush=True)
     t0 = time.time()
     engine.warmup()
     print(f'Готово за {time.time() - t0:.1f} с.')

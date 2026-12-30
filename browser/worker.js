@@ -1,9 +1,9 @@
-/* Мехдобыч в браузере: расчётное ядро на Python (Pyodide) в отдельном потоке, чтобы страница не замирала.
-   Сначала ищем Pyodide рядом с сайтом (папка pyodide/), если её нет, берём с CDN. */
+/* Мехдобыч в браузере: расчетное ядро на Python (Pyodide) в отдельном потоке, чтобы страница не замирала.
+   Сначала ищем Pyodide рядом с сайтом (папка pyodide/), если ее нет, берем с CDN. */
 'use strict';
 const VER = new URL(self.location.href).searchParams.get('v') || '';
 const SOURCES = ['pyodide/', 'https://cdn.jsdelivr.net/pyodide/v0.27.7/full/'];
-// тот же расчётный модуль, что у локального сервера: stand/api.py
+// тот же расчетный модуль, что у локального сервера: stand/api.py
 const BOOT = `
 import os, sys
 sys.path.insert(0, os.path.join(os.getcwd(), 'mehstend'))
@@ -23,11 +23,11 @@ async function boot() {
   const py = await loadPyodide({ indexURL: base });
   stage(2, 'Загружаю numpy и scipy');
   await py.loadPackage(['numpy', 'scipy']);
-  stage(3, 'Загружаю расчётное ядро');
+  stage(3, 'Загружаю расчетное ядро');
   const resp = await fetch('stand.zip?v=' + VER);
   if (!resp.ok) throw new Error('Нет файла stand.zip рядом с сайтом (' + resp.status + ')');
   py.unpackArchive(await resp.arrayBuffer(), 'zip');
-  stage(4, 'Запускаю расчёт');
+  stage(4, 'Запускаю расчет');
   py.runPython(BOOT);
   call = py.globals.get('call_json');
   self.postMessage({ type: 'ready', pyodide: py.version || '' });

@@ -1,4 +1,4 @@
-"""Локальный HTTP-сервер стенда: раздаёт интерфейс и считает по запросу. Только стандартная библиотека."""
+"""Локальный HTTP-сервер стенда: раздает интерфейс и считает по запросу. Только стандартная библиотека."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 MIME = {'.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
         '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.ico': 'image/x-icon'}
 
-# сами расчётные методы живут в stand/api.py: ими же пользуется версия для браузера
+# сами расчетные методы живут в stand/api.py: ими же пользуется версия для браузера
 from stand.api import CACHE_SIZE, _cache, _cached, _lock, api, api_timed, clean  # noqa: E402,F401
 
 
@@ -55,11 +55,11 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get('Content-Length', '0'))
             body = json.loads(self.rfile.read(n).decode('utf-8') or '{}')
             data, cached, ms = api_timed(path, body)
-            # интерфейсу: сколько шёл расчёт и был ли ответ из кэша (по этому он решает, считать ли на ходу ползунка)
+            # интерфейсу: сколько шел расчет и был ли ответ из кэша (по этому он решает, считать ли на ходу ползунка)
             self._json(200, data, {'X-Stand-Ms': f'{ms:.1f}', 'X-Stand-Cached': '1' if cached else '0'})
         except KeyError:
             self._json(404, {'error': 'нет такого метода'})
-        except Exception as e:  # расчёт не должен ронять сервер
+        except Exception as e:  # расчет не должен ронять сервер
             traceback.print_exc()
             self._json(500, {'error': f'{type(e).__name__}: {e}'})
 

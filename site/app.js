@@ -1,19 +1,36 @@
-/* Стенд мехдобычи: логика интерфейса. Все расчёты делает сервер (stand/engine.py на ядре unfpy). */
+/* Стенд мехдобычи: логика интерфейса. Все расчеты делает сервер (stand/engine.py на ядре unfpy). */
 'use strict';
 
 const C = PAL;   // палитра: web/palette.js
 const FAM_COLORS = PAL.fam;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
-const fmt = (v, d = 0) => (v == null || !isFinite(v)) ? '—' : v.toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d });
-const STORE = 'mehstend.v6';   // v6 с v0.22.4: по умолчанию расчётная температура; из v5 переносится всё, кроме модели температуры (из v4 ещё и без корреляции)
+const fmt = (v, d = 0) => (v == null || !isFinite(v)) ? '—' : numLoc(v, { minimumFractionDigits: d, maximumFractionDigits: d });   // numLoc и DEC: web/chart.js
+/* Числовые поля: обычные текстовые (в поле типа number разделитель зависит от языка браузера, и рядом с числами стенда получалось то 0.7, то 0,7).
+   Ввод принимается и с точкой, и с запятой; показывается всегда с DEC. Стрелки вверх и вниз меняют значение на шаг (data-step) */
+const parseNum = s => { const t = String(s).replace(/\s/g, '').replace(',', '.'); return t === '' ? NaN : Number(t); };
+const numText = (v, d) => Number(v).toFixed(d).replace('.', DEC);
+function numField(inp) {
+  inp.addEventListener('keydown', e => {
+    if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || inp.disabled) return;
+    const st = Number(inp.dataset.step) || 1, v = parseNum(inp.value);
+    if (!isFinite(v)) return;
+    e.preventDefault();
+    let x = Math.round((v + (e.key === 'ArrowUp' ? st : -st)) / st) * st;
+    if (inp.dataset.min !== undefined) x = Math.max(Number(inp.dataset.min), x);
+    if (inp.dataset.max !== undefined) x = Math.min(Number(inp.dataset.max), x);
+    inp.value = numText(x, (String(st).split('.')[1] || '').length);
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+const STORE = 'mehstend.v6';   // v6 с v0.22.4: по умолчанию расчетная температура; из v5 переносится все, кроме модели температуры (из v4 еще и без корреляции)
 const OIL = PAL.oil, WAT = PAL.water, GASC = PAL.gas;
 
 let META = null;
 const state = {
   all: false, // панель: false показывает одну группу, выбранную плиткой, true показывает все подряд
   grp: {},    // вкладка -> ключ выбранной группы
-  fold: {},   // свёрнутые группы панели параметров: ключ группы -> true/false, без записи действует правило по умолчанию
+  fold: {},   // свернутые группы панели параметров: ключ группы -> true/false, без записи действует правило по умолчанию
   tab: 'natural',
   wellMode: 'natural',
   preset: 'young',
@@ -21,47 +38,48 @@ const state = {
   res: { natural: null, esp: null, pvt: null, bench: null, sep: null, motor: null, choke: null, ann: null, temp: null },
   dirty: { natural: true, esp: true, pvt: true, bench: true, sep: true, motor: true, choke: true, ann: true, temp: true },
   base: { natural: null, esp: null, pvt: null, bench: null, sep: null, motor: null, choke: null, ann: null, temp: null },
-  zoom: {},     // вкладка -> номер графика, развёрнутого на всю область (нет записи: плитка)
+  zoom: {},     // вкладка -> номер графика, развернутого на всю область (нет записи: плитка)
   anTab: 'prof',   // вкладка «Разбор режима»: какой вид открывался последним ('prof' по глубине, 'sens' чувствительность)
-  side: true,   // левая панель параметров: показана или свёрнута в узкую полосу
+  side: true,   // левая панель параметров: показана или свернута в узкую полосу
   anim: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,   // движение потока на схеме скважины
-  notes: true,  // правая колонка «Что происходит» и «Что попробовать»: показана или свёрнута в узкую полосу
-  pvtComp: 0,   // вид «Кривые»: 0 = пластовый флюид, 1 = состав после сепарации на приёме ЭЦН
+  notes: true,  // правая колонка «Что происходит» и «Что попробовать»: показана или свернута в узкую полосу
+  pvtComp: 0,   // вид «Кривые»: 0 = пластовый флюид, 1 = состав после сепарации на приеме ЭЦН
+  tempAll: false,   // вкладка «Температура»: false = на графиках порода и выбранная модель, true = все три модели
   pvtV: 'curves',
   pathK: 'gas',   // «По пути потока»: какое свойство на графике по узлам   // вкладка «Флюид»: кривые свойств или таблица «по пути потока»
   profV: 'p',   // вкладка «Разбор режима», вид «По глубине»: какой график показан крупно ('all' = все шесть плиткой)
   sepV: { nat: 'cont', pkv: 20, gsx: 'q' },   // вид вкладки «Сепарация»: постоянный режим или ПКВ, ось характеристики газосепаратора
-  bench: null,   // условия на приёме из последнего расчёта стенда насоса: что задано, что взято из скважины
-  fluid: null,   // сводка по флюиду из последнего расчёта: что задано, что взято из корреляции
+  bench: null,   // условия на приеме из последнего расчета стенда насоса: что задано, что взято из скважины
+  fluid: null,   // сводка по флюиду из последнего расчета: что задано, что взято из корреляции
   pvtT: { mode: 'two', from: null, to: null, n: 5 },   // температуры кривых на вкладке «Флюид»: пласт и устье или диапазон
   sens: { mode: 'natural', metric: 'q_liq', delta: 0.2, data: null },
   fam: { data: null },
 };
-let busy = 0, pending = false, timer = null, armed = false, held = false;   // busy: сколько пересчётов в работе; armed: пересчёт уже назначен; held: тянут ползунок, а расчёт медленный
-const SLOW_MS = 400;   // дольше этого расчёт считается медленным
-const took = {};       // сколько шёл последний расчёт по каждому способу эксплуатации, мс (ответы из кэша не в счёт)
-/* Медленный расчёт: ползунок пересчитывает стенд, когда его отпустили, а ответ, который устарел, пока считался, не рисуется.
+let busy = 0, pending = false, timer = null, armed = false, held = false;   // busy: сколько пересчетов в работе; armed: пересчет уже назначен; held: тянут ползунок, а расчет медленный
+const SLOW_MS = 400;   // дольше этого расчет считается медленным
+const took = {};       // сколько шел последний расчет по каждому способу эксплуатации, мс (ответы из кэша не в счет)
+/* Медленный расчет: ползунок пересчитывает стенд, когда его отпустили, а ответ, который устарел, пока считался, не рисуется.
    В браузере, пока не измерили, считаем медленным: Python там без numba */
 const slow = lift => (took[lift] != null ? took[lift] : (window.StandLocal ? Infinity : 0)) >= SLOW_MS;
-/* сколько пересчётов можно вести сразу: у сервера один; в браузере медленный расчёт идёт во всех готовых потоках,
+/* сколько пересчетов можно вести сразу: у сервера один; в браузере медленный расчет идет во всех готовых потоках,
    чтобы последний вариант начинал считаться, пока другой поток досчитывает устаревший */
 const slots = lift => window.StandLocal && slow(lift) ? Math.max(1, window.StandLocal.workers()) : 1;
-let gen = 0;          // номер пересчёта по порядку запуска
-const shown = {};     // номер последнего показанного пересчёта по каждому способу эксплуатации: старый ответ не перекроет новый
+let gen = 0;          // номер пересчета по порядку запуска
+const shown = {};     // номер последнего показанного пересчета по каждому способу эксплуатации: старый ответ не перекроет новый
 const TABS = ['pvt', 'well', 'temp', 'natural', 'choke', 'esp', 'sep', 'bench', 'motor', 'ann', 'prof', 'sens'];   // 'prof' и 'sens': два вида одной вкладки «Разбор режима»
 /* какой способ эксплуатации считается на текущей вкладке */
 const liftOf = () => state.tab === 'sens' ? state.sens.mode : (state.tab === 'well' || state.tab === 'prof') ? state.wellMode : state.tab;
 
 /* ---------- раскладка под размер окна ----------
-   wide: всё на одном экране, пояснения справа; mid: графики на экран, пояснения ниже; flow: обычная прокрутка */
+   wide: все на одном экране, пояснения справа; mid: графики на экран, пояснения ниже; flow: обычная прокрутка */
 let MODE = 'wide';
-/* Стенд свёрстан под окно около 1850 x 940. На большем экране весь интерфейс пропорционально увеличивается:
+/* Стенд сверстан под окно около 1850 x 940. На большем экране весь интерфейс пропорционально увеличивается:
    подписи остаются читаемыми, а карточки не растягиваются вокруг пустоты */
 function uiScale() {
   const k = Math.min(window.innerWidth / 1850, window.innerHeight / 940);
   return k < 1.05 ? 1 : Math.min(2.4, Math.floor(k * 100) / 100);
 }
-/* карточки без графика (цепочки, балансы, сравнения) растут по содержимому: строке сетки даётся столько, сколько нужно,
+/* карточки без графика (цепочки, балансы, сравнения) растут по содержимому: строке сетки дается столько, сколько нужно,
    остаток получает соседняя, а если его мало, вкладка прокручивается целиком. NEED: нужная высота строк */
 const NEED = {};
 const needSig = () => [window.innerWidth, window.innerHeight, document.body.className, state.wellMode, state.res.choke && state.res.choke.lift].join('|');
@@ -77,7 +95,7 @@ function rowPlan(page, ch, total) {
   ch.style.height = two ? '' : rows[0] + rows[1] + 12 + 'px';
   ch.style.gridTemplateRows = rows.map(v => v + 'px').join(' ');
 }
-/* true, если какой-то карточке не хватило высоты: тогда вкладка рисуется ещё раз с новой сеткой */
+/* true, если какой-то карточке не хватило высоты: тогда вкладка рисуется еще раз с новой сеткой */
 function growRows(tab) {
   const page = $('#page-' + tab), ch = page && $('.charts.c-pvt:not(.hidden)', page), n = NEED['page-' + tab];
   if (!ch || !n || n.sig !== needSig() || ch.classList.contains('one') || page.classList.contains('zoomed') || MODE === 'flow') return false;
@@ -117,24 +135,24 @@ function layoutMode() {
       page.style.setProperty('--esp-avail', avail + 'px');
       page.style.setProperty('--esp-kpi', (k ? k.offsetHeight : 60) + 'px');
     } else {
-      // на вкладке анализа ЭЦН графикам с двумя осями и легендой нужна высота: на низком экране даём прокрутку
-      const need = page.classList.contains('zoomed') ? 0 : (page.id === 'page-bench' || page.id === 'page-sep' || page.id === 'page-motor' || page.id === 'page-choke' || page.id === 'page-ann' || page.id === 'page-temp') ? 690
-        : (page.id === 'page-pvt' || (page.id === 'page-prof' && state.profV === 'all')) ? 630 : 0;
+      // на вкладке анализа ЭЦН графикам с двумя осями и легендой нужна высота: на низком экране даем прокрутку
+      const need = page.classList.contains('zoomed') ? 0 : (page.id === 'page-bench' || page.id === 'page-sep' || page.id === 'page-motor' || page.id === 'page-choke' || page.id === 'page-ann'
+        || page.id === 'page-pvt' || page.id === 'page-temp' || (page.id === 'page-prof' && state.profV === 'all')) ? 630 : 0;
       const two = document.body.classList.contains('two') && ch.classList.contains('c-pvt') && !ch.classList.contains('one') && !page.classList.contains('zoomed');
       ch.style.height = !two && (MODE === 'mid' || (MODE === 'wide' && avail < need)) ? Math.max(avail, need) + 'px' : '';
       rowPlan(page, ch, two ? 0 : Math.max(avail, need));
     }
   }
 }
-const CH = (flow = 340) => MODE === 'flow' ? (isZoomed() ? Math.max(flow, Math.round(window.innerHeight * 0.62)) : flow) : 'fit';   // развёрнутому графику на узком экране даём больше высоты
+const CH = (flow = 340) => MODE === 'flow' ? (isZoomed() ? Math.max(flow, Math.round(window.innerHeight * 0.62)) : flow) : 'fit';   // развернутому графику на узком экране даем больше высоты
 
 /* ---------- сервер ---------- */
 async function post(path, body, lane) {
-  if (window.StandLocal) return window.StandLocal.call(path, body, lane);   // версия для браузера (папка site/): расчёт идёт в потоках страницы, сервера нет
+  if (window.StandLocal) return window.StandLocal.call(path, body, lane);   // версия для браузера (папка site/): расчет идет в потоках страницы, сервера нет
   const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json();
   if (!r.ok) throw new Error(j.error || r.statusText);
-  const ms = r.headers.get('X-Stand-Ms');   // сколько шёл расчёт на сервере и был ли ответ из кэша
+  const ms = r.headers.get('X-Stand-Ms');   // сколько шел расчет на сервере и был ли ответ из кэша
   if (ms != null && j && typeof j === 'object') Object.defineProperty(j, '_calc', { value: { ms: Number(ms), cached: r.headers.get('X-Stand-Cached') === '1' } });
   return j;
 }
@@ -146,44 +164,44 @@ function setStatus(kind, text) {
 
 /* ---------- панель параметров ---------- */
 const MOT = PAL.motor, CHK = PAL.plum, ANN = PAL.ann, TLIN = PAL.tLin, TCALC = PAL.bad, TGEO = PAL.oil;
-const AM = [PAL.mid, ANN, PAL.tLin];  // цвета трёх моделей затруба
-const GROUPS = [   // tile: название плитки группы; show: что на ней написано (см. tileParts); sub: описание для подсказки; auto: подпись, когда всё в группе считает стенд
+const AM = [PAL.mid, ANN, PAL.tLin];  // цвета трех моделей затруба
+const GROUPS = [   // tile: название плитки группы; show: что на ней написано (см. tileParts); sub: описание для подсказки; auto: подпись, когда все в группе считает стенд
   { name: 'Насос', tile: 'Насос', sub: 'ступени, частота', color: C.pump, items: ['sel:pump_id', 'stages', 'freq'], show: ['sel:pump_id', 'stages', 'freq'], only: 'bench' },
   { name: 'Модель насоса', tile: 'Газ и вязкость', sub: 'поправки к насосу', color: C.eff, items: ['sel:gas_model', 'sel:gas_sbs', 'sel:visc_corr'], show: ['sel:gas_model', 'sel:visc_corr'], only: 'bench',
     note: 'Эти настройки действуют и на вкладке «Насос (ЭЦН)».' },
-  { name: 'Условия на приёме', tile: 'На приёме', sub: 'давление, дебит', color: C.vlp, items: ['auto:b_pint', 'auto:b_tint', 'auto:b_q', 'auto:b_sep'], show: ['-b_pint', '-b_q', 'b_tint', 'b_sep'], auto: 'из скважины', only: 'bench',
-    note: 'Метка под названием переключает: взять из скважины или задать своё.' },
-  { name: 'Приём насоса', tile: 'Насос и колонна', sub: 'размер, сепаратор', color: C.pump, items: ['sel:pump_id', 'sel:d_cas', 'sel:gas_sep', 'freq'], show: ['sel:d_cas', 'sel:gas_sep', 'freq'], only: 'sep' },
+  { name: 'Условия на приеме', tile: 'На приеме', sub: 'давление, дебит', color: C.vlp, items: ['auto:b_pint', 'auto:b_tint', 'auto:b_q', 'auto:b_sep'], show: ['-b_pint', '-b_q', 'b_tint', 'b_sep'], auto: 'из скважины', only: 'bench',
+    note: 'Метка под названием переключает: взять из скважины или задать свое.' },
+  { name: 'Прием насоса', tile: 'Насос и колонна', sub: 'размер, сепаратор', color: C.pump, items: ['sel:pump_id', 'sel:d_cas', 'sel:gas_sep', 'freq'], show: ['sel:d_cas', 'sel:gas_sep', 'freq'], only: 'sep' },
   { name: 'Модель сепарации', tile: 'Сепарация', sub: 'модель, доля газа', color: C.eff, items: ['sel:nat_model', 'auto:k_nat_man', 'auto:k_gs_man'], show: ['k_nat_man', 'sel:nat_model', 'k_gs_man'], only: 'sep',
-    note: 'Действует во всём стенде. Метка под коэффициентом переключает: считать по модели или задать своё.' },
-  { name: 'Условия на приёме', tile: 'На приёме', sub: 'давление, дебит', color: C.vlp, items: ['auto:b_pint', 'auto:b_tint', 'auto:b_q'], show: ['-b_pint', '-b_q', 'b_tint'], auto: 'из скважины', only: 'sep',
-    note: 'Метка под названием переключает: взять из скважины или задать своё.' },
+    note: 'Действует во всем стенде. Метка под коэффициентом переключает: считать по модели или задать свое.' },
+  { name: 'Условия на приеме', tile: 'На приеме', sub: 'давление, дебит', color: C.vlp, items: ['auto:b_pint', 'auto:b_tint', 'auto:b_q'], show: ['-b_pint', '-b_q', 'b_tint'], auto: 'из скважины', only: 'sep',
+    note: 'Метка под названием переключает: взять из скважины или задать свое.' },
   { name: 'Двигатель', tile: 'Двигатель', sub: 'кВт и вольты', color: MOT, items: ['auto:motor_p', 'auto:motor_u'], show: ['motor_p', 'motor_u'], auto: 'по режиму насоса', only: 'motor',
-    note: 'Метка под названием переключает: подобрать автоматически или задать своё.' },
+    note: 'Метка под названием переключает: подобрать автоматически или задать свое.' },
   { name: 'Питание и кабель', tile: 'Питание', sub: 'частота, кабель', color: C.ipr, items: ['freq', 'auto:u_surf', 'sel:cable_s', 'h_pump'], show: ['freq', '+u_surf', 'sel:cable_s'], only: 'motor',
     note: 'Длина кабеля равна глубине спуска насоса.' },
   { name: 'Насос и режим', tile: 'Насос', sub: 'типоразмер, дебит', color: C.pump, items: ['sel:pump_id', 'stages', 'auto:b_pint', 'auto:b_q'], show: ['sel:pump_id', 'stages', '+b_q'], only: 'motor',
-    note: 'Мощность на валу берётся из «Анализа ЭЦН» при этих условиях.' },
+    note: 'Мощность на валу берется из «Анализа ЭЦН» при этих условиях.' },
   { name: 'Штуцер', tile: 'Штуцер', sub: 'диаметр, линия', color: CHK, items: ['auto:choke_d', 'p_line'], show: ['choke_d', 'p_line'], auto: 'нет штуцера', only: 'choke',
-    note: 'Метка под диаметром ставит и убирает штуцер. Со штуцером давление на устье не задаётся, а считается от линейного.' },
+    note: 'Метка под диаметром ставит и убирает штуцер. Со штуцером давление на устье не задается, а считается от линейного.' },
   { name: 'Затруб', tile: 'Затруб', sub: 'модель, давление', color: ANN, items: ['sel:ann_model', 'p_cas', 'h_pump'], show: ['-p_cas', 'sel:ann_model'], only: 'ann',
     note: 'Модель действует на весь стенд: уровень и погружение на вкладках с насосом. На дебит она не влияет.' },
-  { name: 'Колонна и приём', tile: 'Трубы', sub: 'колонна, НКТ, газ', color: C.pump, items: ['sel:d_cas', 'sel:d_tub', 'sel:gas_sep', 'sel:nat_model'], show: ['sel:d_cas', 'sel:d_tub', 'sel:gas_sep'], only: 'ann',
+  { name: 'Колонна и прием', tile: 'Трубы', sub: 'колонна, НКТ, газ', color: C.pump, items: ['sel:d_cas', 'sel:d_tub', 'sel:gas_sep', 'sel:nat_model'], show: ['sel:d_cas', 'sel:d_tub', 'sel:gas_sep'], only: 'ann',
     note: 'От сепарации зависит, сколько газа уходит в затруб.' },
-  { name: 'Условия на приёме', tile: 'На приёме', sub: 'давление, дебит', color: C.vlp, items: ['auto:b_pint', 'auto:b_q'], show: ['-b_pint', '-b_q'], auto: 'из скважины', only: 'ann',
-    note: 'Метка под названием переключает: взять из скважины или задать своё.' },
+  { name: 'Условия на приеме', tile: 'На приеме', sub: 'давление, дебит', color: C.vlp, items: ['auto:b_pint', 'auto:b_q'], show: ['-b_pint', '-b_q'], auto: 'из скважины', only: 'ann',
+    note: 'Метка под названием переключает: взять из скважины или задать свое.' },
   { name: 'Теплообмен с породой', tile: 'Теплообмен', sub: 'модель, порода', color: TCALC, items: ['sel:t_model', 't_amb', 't_days'], show: ['sel:t_model', 't_days', 't_amb'], only: 'temp',
-    note: 'Модель действует на весь стенд. Порода у поверхности нужна геотерме и расчётной модели, время работы только расчётной.' },
+    note: 'Модель действует на весь стенд. Порода у поверхности нужна геотерме и расчетной модели, время работы только расчетной.' },
   { name: 'Теплофизика породы и скважины', tile: 'Теплофизика', sub: 'порода, цемент, сталь', color: TCALC, items: ['k_form', 'c_form', 'rho_form', 'k_cem', 'k_tub', 'k_cas', 'h_liq', 'h_gas', 'h_conv'], show: heatTile, only: 'temp',
-    note: 'Только для расчётной модели. По умолчанию значения Unifloc VBA (CAmbientFormation); плотность породы VBA снаружи не меняет.' },
+    note: 'Только для расчетной модели. По умолчанию значения Unifloc VBA (CAmbientFormation); плотность породы VBA снаружи не меняет.' },
   { name: 'Температура пласта и устья', tile: 'Температура', sub: 'в пласте и на устье', color: TLIN, items: ['t_res', 't_wh'], show: ['t_wh', 't_res'], only: 'temp',
-    note: 'Температура на устье задаётся только в линейной модели. По геотерме она равна породе у поверхности.' },
+    note: 'Температура на устье задается только в линейной модели. По геотерме она равна породе у поверхности.' },
   { name: 'Пласт', tile: 'Пласт', sub: 'давление, приток', color: C.ipr, items: ['p_res', 'pi'], show: ['-p_res', 'pi'], hide: 'pvt bench sep motor' },
   { name: 'Флюид', tile: 'Флюид', sub: 'вода, газ, нефть', color: PAL.ink3, items: ['fw', 'rsb', 'rho_oil', 'link:pvt'], show: ['fw', 'rsb'], hide: 'pvt' },
   { name: 'PVT-модель', tile: 'PVT-модель', sub: 'нефть, газ, вода', color: OIL, items: ['rho_oil', 'gamma_gas', 'rho_wat', 'rsb', 'sel:pvt_corr'], show: ['rho_oil', 'gamma_gas'], only: 'pvt' },
   { name: 'Калибровка PVT по лаборатории', tile: 'Калибровка PVT', sub: 'по анализам нефти', color: C.eff, items: ['auto:pb', 'auto:bob', 'auto:muob'], show: ['pb', 'bob', 'muob'], auto: 'по корреляции', only: 'pvt',
-    note: 'Метка под названием переключает: расчётное значение или своё.' },
-  { name: 'Поток', tile: 'Поток', sub: 'обводнённость, ГФ', color: C.vlp, items: ['fw', 'auto:rp'], show: ['fw', '+rp'], only: 'pvt' },
+    note: 'Метка под названием переключает: расчетное значение или свое.' },
+  { name: 'Поток', tile: 'Поток', sub: 'обводненность, ГФ', color: C.vlp, items: ['fw', 'auto:rp'], show: ['fw', '+rp'], only: 'pvt' },
   { name: 'Условия', tile: 'Условия', sub: 'пласт и устье', color: C.ipr, items: ['p_res', 't_res', 't_wh'], show: ['-p_res', '-t_res'], only: 'pvt' },
   { name: 'Скважина', tile: 'Ствол и трубы', sub: 'глубина, НКТ, устье', color: C.vlp, items: ['h_perf', 'p_wh', 'link:choke', 'sel:d_tub', 'sel:d_cas', 'sel:corr'], show: ['h_perf', 'sel:d_tub', 'sel:d_cas', 'p_wh'], hide: 'pvt bench sep motor ann' },
   { name: 'ЭЦН', tile: 'Насос ЭЦН', sub: 'ступени, частота', color: C.pump, esp: true, items: ['sel:pump_id', 'stages', 'freq', 'h_pump', 'sel:gas_sep', 'p_cas', 'link:ann', 'link:sep', 'link:bench'], show: ['sel:pump_id', 'stages', 'freq', 'h_pump'] },
@@ -200,13 +218,13 @@ const SELECTS = {
   ann_model: { label: 'Модель затруба', opts: () => META.ann_models.map(g => [g.id, g.name]), num: true },
   t_model: { label: 'Модель температуры', opts: () => META.t_models.map(g => [g.id, g.name]), num: true },
   gas_model: { label: 'Тип насоса по работе с газом', opts: () => META.gas_models.map(g => [g.id, g.id > 0 ? `${g.name} (до ${fmt(g.limit * 100)}% газа)` : g.name]), num: true },
-  gas_sbs: { label: 'Поправка на газ считается', opts: () => [[1, 'по газу в каждой ступени'], [0, 'по газу на приёме, одна на весь насос']], num: true },
+  gas_sbs: { label: 'Поправка на газ считается', opts: () => [[1, 'по газу в каждой ступени'], [0, 'по газу на приеме, одна на весь насос']], num: true },
   cable_s: { label: 'Кабель, сечение жилы', opts: () => META.cables.map(g => [g.id, g.name]), num: true },
   visc_corr: { label: 'Поправка на вязкость', opts: () => [[1, 'включена'], [0, 'выключена']], num: true },
 };
-const LINKS = { pvt: ['Свойства флюида →', 'pb-info'], bench: ['Анализ и модель насоса →', 'bench-info'], sep: ['Сепарация на приёме →', 'sep-info'], choke: ['Штуцер →', 'choke-info'], ann: ['Затруб и уровень →', 'ann-info'] };
+const LINKS = { pvt: ['Свойства флюида →', 'pb-info'], bench: ['Анализ и модель насоса →', 'bench-info'], sep: ['Сепарация на приеме →', 'sep-info'], choke: ['Штуцер →', 'choke-info'], ann: ['Затруб и уровень →', 'ann-info'] };
 const decimals = step => (String(step).split('.')[1] || '').length;
-/* параметры с режимом «авто»: 0 в state.case значит «взять из корреляции», расчётное значение приходит в сводке по флюиду */
+/* параметры с режимом «авто»: 0 в state.case значит «взять из корреляции», расчетное значение приходит в сводке по флюиду */
 const AUTO = {
   pb: { eff: 'pb', label: 'по корреляции' },
   bob: { eff: 'bob', label: 'по корреляции' },
@@ -221,7 +239,7 @@ const AUTO = {
   u_surf: { eff: 'u_surf', label: 'под двигатель', bench: true, tile: 'U авто' },
   k_nat_man: { eff: 'k_nat_calc', label: 'по модели', res: 'sep', neg: true },   // ручные коэффициенты сепарации: как режим value_manual в Unifloc
   k_gs_man: { eff: 'k_gs_calc', label: 'по характеристике', res: 'sep', neg: true },
-  b_sep: { eff: 'k_sep', label: 'по расчёту', bench: true, neg: true },   // здесь ноль осмысленный (весь газ в насос), «авто» = минус один
+  b_sep: { eff: 'k_sep', label: 'по расчету', bench: true, neg: true },   // здесь ноль осмысленный (весь газ в насос), «авто» = минус один
 };
 const effective = key => { const a = AUTO[key], src = a && (a.res ? (state.res[a.res] && state.res[a.res].cond) : a.bench ? state.bench : state.fluid); return src ? src[a.eff] : null; };
 const isManual = (key, v) => AUTO[key].neg ? v >= 0 : v > 0;
@@ -262,21 +280,22 @@ function buildControls() {
         if (auto) row.dataset.auto = '1';
         const range = `<input type="range" min="${p.min}" max="${p.max}" step="${p.step}" aria-label="${p.name}">`;
         row.innerHTML = `<div class="ctl-top"><label for="${id}">${p.name}${p.unit ? `<span class="unit">${p.unit}</span>` : ''}</label>
-          <div class="ctl-val">${BACK}<input type="number" id="${id}" min="${p.min}" max="${p.max}" step="${p.step}"></div></div>` +
-          (auto ? `<div class="ctl-auto"><button type="button" class="chip" title="Переключить: расчётное значение или своё"></button>${range}</div>` : range);
-        const num = $('input[type=number]', row), rng = $('input[type=range]', row);
+          <div class="ctl-val">${BACK}<input type="text" class="num" inputmode="decimal" autocomplete="off" id="${id}" data-min="${p.min}" data-max="${p.max}" data-step="${p.step}"></div></div>` +
+          (auto ? `<div class="ctl-auto"><button type="button" class="chip" title="Переключить: расчетное значение или свое"></button>${range}</div>` : range);
+        const num = $('input.num', row), rng = $('input[type=range]', row);
+        numField(num);
         const clampStep = v => Number((Math.round(Math.max(p.min, Math.min(p.max, v)) / p.step) * p.step).toFixed(decimals(p.step)));
-        rng.addEventListener('input', () => { num.value = rng.value; fillRange(rng); setParam(key, Number(rng.value), true); });
+        rng.addEventListener('input', () => { num.value = numText(rng.value, decimals(p.step)); fillRange(rng); setParam(key, Number(rng.value), true); });
         rng.addEventListener('change', () => { if (held) release(); });   // отпустили ползунок (или шаг клавишей)
         num.addEventListener('change', () => {
-          let v = Number(num.value);
+          let v = parseNum(num.value);
           if (!isFinite(v)) v = state.case[key];
           v = Math.max(p.min, Math.min(p.max, v));
           setParam(key, v);
           syncControls();
         });
         if (auto) $('.chip', row).addEventListener('click', () => {
-          // из «авто» в «задано»: стартуем с расчётного значения, чтобы кривые не прыгали
+          // из «авто» в «задано»: стартуем с расчетного значения, чтобы кривые не прыгали
           if (isManual(key, state.case[key])) setParam(key, AUTO[key].neg ? -1 : 0);
           else { const e = effective(key); setParam(key, clampStep(e != null ? e : (AUTO[key].start != null ? AUTO[key].start : p.min))); }
         });
@@ -321,8 +340,8 @@ function syncControls() {
       if (!Array.from(sel.options).some(o => String(o.value) === String(v))) sel.add(new Option(`${v}`, v));
       sel.value = String(v);
     } else {
-      const num = $('input[type=number]', row), rng = $('input[type=range]', row);
-      const d = decimals(num.step);
+      const num = $('input.num', row), rng = $('input[type=range]', row);
+      const d = decimals(num.dataset.step);
       let shown = v;
       if (row.dataset.auto) {
         const manual = isManual(key, v), chip = $('.chip', row);
@@ -340,7 +359,7 @@ function syncControls() {
       }
       const rq = state.res[state.tab === 'sep' ? 'sep' : state.tab === 'motor' ? 'motor' : 'bench'];
       if (key === 'b_q' && rq) rng.max = Math.max(10, Math.ceil(rq.q_top));   // ползунок дебита под подачу выбранного насоса
-      if (document.activeElement !== num) num.value = shown == null ? '' : Number(shown).toFixed(d);
+      if (document.activeElement !== num) num.value = shown == null ? '' : numText(shown, d);
       if (document.activeElement !== rng && shown != null) rng.value = shown;
       fillRange(rng);
       // отметка на дорожке: где стоял ползунок у выбранной скважины
@@ -352,7 +371,7 @@ function syncControls() {
     if (row.classList.contains('changed')) { const bk = $('.back', row); bk.title = `Вернуть: ${paramText(key, ref[key])}`; bk.setAttribute('aria-label', bk.title); }
   }
   const f = state.fluid, pi = $('#pb-info');
-  if (pi) pi.textContent = f ? `Pнас ${fmt(f.pb)} атм, ${f.pb_user ? 'задано' : 'расчёт'}` : '';
+  if (pi) pi.textContent = f ? `Pнас ${fmt(f.pb)} атм, ${f.pb_user ? 'задано' : 'расчет'}` : '';
   const bi = $('#bench-info'), gm = META.gas_models.find(x => x.id === state.case.gas_model);
   if (bi) bi.textContent = gm ? `по газу: ${gm.name.toLowerCase()}` : '';
   const si = $('#sep-info'), eo = state.res.esp && state.res.esp.op;
@@ -369,7 +388,7 @@ function syncControls() {
     if (g.dataset.esp) vis = showEsp;
     g.classList.toggle('hidden', !vis);
     if (g.dataset.esp) g.classList.toggle('first', showEsp && !['sens', 'temp', 'choke'].includes(state.tab));
-    // свёрнутая группа: остаётся заголовок с главными значениями. По умолчанию свёрнута только «Скважина», когда показан насос
+    // свернутая группа: остается заголовок с главными значениями. По умолчанию свернута только «Скважина», когда показан насос
     const fk = g.dataset.fold, folded = state.all && (fk in state.fold ? !!state.fold[fk] : (fk === 'Скважина|' && showEsp));
     g.classList.toggle('folded', folded);
     $('.fold', g).setAttribute('aria-expanded', String(!folded));
@@ -387,7 +406,7 @@ const diffKeys = (a, b) => Object.keys(Object.assign({}, a, b)).filter(k => a[k]
 const paramSpec = key => META.params.find(p => p.key === key);
 const paramName = key => SELECTS[key] ? SELECTS[key].label : (paramSpec(key) || {}).name;
 const presetName = id => (META.presets.find(p => p.id === id) || {}).name || '';
-/* значение параметра словами: число с единицей, пункт списка или «по расчёту» */
+/* значение параметра словами: число с единицей, пункт списка или «по расчету» */
 function paramText(key, v) {
   if (SELECTS[key]) { const o = SELECTS[key].opts().find(x => String(x[0]) === String(v)); return o ? String(o[1]).split('  ')[0] : String(v); }
   if (AUTO[key] && !isManual(key, v)) return AUTO[key].label;
@@ -487,12 +506,12 @@ function openGroup(g) {
 }
 let navKey = '', navHold = 0;
 /* Подпись на плитке группы: что в группе задано сейчас. Плитка узкая (22-23 знака узким шрифтом), поэтому подписи короткие. Три правила.
-   1. Параметр в режиме «авто» показан словом, а не нулём: без пометки его на плитке нет, а если в группе всё считает стенд,
+   1. Параметр в режиме «авто» показан словом, а не нулем: без пометки его на плитке нет, а если в группе все считает стенд,
       стоит подпись группы (auto); с пометкой «+» рядом с заданными значениями стоит своя фраза (AUTO[key].tile).
    2. У числа всегда есть подпись или единица (TILE): «нефть 860», «Kпрод 4», «180 ст». Пометка «-» убирает подпись там,
-      где о чём число, уже сказано названием плитки: «Пласт: 210 атм», «На приёме: 60 атм · 400 м³/сут».
-   3. Пункт списка назван коротко (TILE_SEL): «ЭК 168», «НКТ 73», «расчётная».
-   Части стоят по важности: что не помещается по ширине плитки, отбрасывается с конца (fitTiles). В подсказке всё полными словами. */
+      где о чем число, уже сказано названием плитки: «Пласт: 210 атм», «На приеме: 60 атм · 400 м³/сут».
+   3. Пункт списка назван коротко (TILE_SEL): «ЭК 168», «НКТ 73», «расчетная».
+   Части стоят по важности: что не помещается по ширине плитки, отбрасывается с конца (fitTiles). В подсказке все полными словами. */
 const TILE = {   // параметр: [подпись перед числом, единица после]
   p_res: ['Pпл', 'атм'], pi: ['Kпрод', ''], t_res: ['Tпл', '°C'], t_wh: ['Tуст', '°C'], fw: ['вода', '%'], rsb: ['газ', ''], rp: ['ГФ', ''],
   rho_oil: ['нефть', ''], gamma_gas: ['газ', ''], pb: ['Pнас', 'атм'], bob: ['Bн', ''], muob: ['вязкость', 'сП'],
@@ -501,14 +520,14 @@ const TILE = {   // параметр: [подпись перед числом, �
   choke_d: ['', 'мм'], p_line: ['линия', 'атм'], motor_p: ['', 'кВт'], motor_u: ['', 'В'], u_surf: ['U', 'В'], t_amb: ['порода', '°C'], t_days: ['', 'сут'],
 };
 const TILE_SEL = {   // короткие названия пунктов; остальные списки: название пункта до скобки («ЭК 168», «НКТ 73», «ЭЦН5-80», «ГДНК5»)
-  nat_model: { 0: 'упрощённая', 1: 'механистическая' },
-  t_model: { 0: 'линейная', 2: 'по геотерме', 1: 'расчётная' },
+  nat_model: { 0: 'упрощенная', 1: 'механистическая' },
+  t_model: { 0: 'линейная', 2: 'по геотерме', 1: 'расчетная' },
   ann_model: { 0: 'простая', 1: 'по Unifloc', 2: 'по кольцу' },
   gas_model: { 0: 'без поправки', 1: 'стандартный ЭЦН', 2: 'газостаб. модуль', 3: 'осевой модуль', 4: 'модиф. ступени', 5: 'стенд Горидько' },
   gas_sep: { 0: 'без ГС' },
   visc_corr: { 0: 'без вязкости', 1: '' },
 };
-/* параметр, который при текущих настройках на расчёт не влияет: на плитке его нет */
+/* параметр, который при текущих настройках на расчет не влияет: на плитке его нет */
 function tileSkip(key, c) {
   if (key === 't_amb') return c.t_model === 0;
   if (key === 't_days') return c.t_model !== 1;
@@ -521,7 +540,7 @@ function tileSkip(key, c) {
 }
 function tileNum(key, v, bare) {
   const p = paramSpec(key), [pre, unit] = bare ? ['', TILE[key][1]] : TILE[key];
-  const txt = Number(v).toLocaleString('ru-RU', { maximumFractionDigits: Math.min(3, decimals(p.step)) });
+  const txt = numLoc(Number(v), { maximumFractionDigits: Math.min(3, decimals(p.step)) });
   return (pre ? pre + ' ' : '') + txt + (unit ? ' ' + unit : '');
 }
 function tileSel(key, v) {
@@ -559,7 +578,16 @@ function tileTitle(d) {
   }
   return `${d.name}: ${tileSub(d)}`;
 }
-/* подпись в одну строку: убираем части с конца, пока не поместится (первая остаётся всегда, её при нужде обрежет многоточие) */
+/* подпись в одну строку: убираем части с конца, пока не поместится (первая остается всегда, ее при нужде обрежет многоточие).
+   Ширина меряется дробно: scrollWidth и clientWidth целые, и при масштабе страницы текст, который шире блока меньше чем на пиксель,
+   считался поместившимся, а браузер ставил многоточие */
+function tileOver(sm) {
+  const box = sm.getBoundingClientRect().width;
+  if (!(box > 0)) return false;
+  const rg = document.createRange();
+  rg.selectNodeContents(sm);
+  return rg.getBoundingClientRect().width > box - 0.5;
+}
 function fitTiles() {
   const gs = navGroups();
   $$('#side-nav button').forEach((b, i) => {
@@ -568,7 +596,7 @@ function fitTiles() {
     const parts = tileParts(d);
     let n = parts.length;
     sm.textContent = parts.join(' · ');
-    while (n > 1 && sm.clientWidth > 0 && sm.scrollWidth > sm.clientWidth) sm.textContent = parts.slice(0, --n).join(' · ');
+    while (n > 1 && tileOver(sm)) sm.textContent = parts.slice(0, --n).join(' · ');
   });
 }
 const navGroups = () => $$('#controls .group:not(.hidden)').sort((a, b) => b.classList.contains('first') - a.classList.contains('first'));
@@ -587,7 +615,13 @@ function syncNav() {
   $('#nav-head').classList.toggle('hidden', gs.length < 2);
   $('#nav-all').textContent = state.all ? 'По одной' : 'Развернуть все';
   $('#nav-all').title = state.all ? 'Показывать только группу, выбранную плиткой' : 'Показать параметры всех групп одним списком';
-  $$('button', nav).forEach((b, i) => { const d = GROUPS[gs[i].dataset.gi]; b.classList.toggle('dot', !!$('.ctl.changed', gs[i])); b.title = tileTitle(d); });
+  // плитка главной группы вкладки (ЭЦН на вкладках с насосом) занимает всю ширину: на ней четыре значения; при нечетном остатке широкая и последняя
+  const lead = gs.length > 1 && gs[0].classList.contains('first') ? 1 : 0;
+  $$('button', nav).forEach((b, i) => {
+    const d = GROUPS[gs[i].dataset.gi];
+    b.classList.toggle('dot', !!$('.ctl.changed', gs[i])); b.title = tileTitle(d);
+    b.classList.toggle('wide', (lead && i === 0) || (i === gs.length - 1 && (gs.length - lead) % 2 === 1));
+  });
   fitTiles();
   spyNav();
 }
@@ -615,19 +649,19 @@ function initPanel() {
   $('#nav-all').addEventListener('click', () => { state.all = !state.all; save(); syncControls(); $('#side-body').scrollTop = 0; });
   $('#side-body').addEventListener('scroll', spyNav, { passive: true });
   document.addEventListener('keydown', e => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.matches('input[type=number], input[type=text], textarea')) return;   // в поле ввода отмена обычная
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.matches('input[type=text], textarea')) return;   // в поле ввода отмена обычная
     if (e.code === 'KeyZ') { e.preventDefault(); (e.shiftKey ? redo : undo)(); }
     else if (e.code === 'KeyY') { e.preventDefault(); redo(); }
   });
   track();
 }
-/* строка под заголовком свёрнутой группы: первые три значения */
+/* строка под заголовком свернутой группы: первые три значения */
 function foldSummary(g) {
   const parts = [], names = [];
   for (const row of $$('.ctl[data-key]', g)) {
-    const sel = $('select', row), num = $('input[type=number]', row);
+    const sel = $('select', row), num = $('input.num', row);
     if (sel) { const o = sel.selectedOptions[0]; if (o) names.push(o.text.split('  ')[0]); }
-    else if (num && num.value !== '') { const u = $('.unit', row); parts.push(num.value.replace('.', ',') + (u ? ' ' + u.textContent : '')); }
+    else if (num && num.value !== '') { const u = $('.unit', row); parts.push(num.value + (u ? ' ' + u.textContent : '')); }
     if (parts.length === 3) break;
   }
   return (parts.length ? parts : names.slice(0, 1)).join(' · ');   // числа с единицами, а если в группе только списки, то первый выбор
@@ -638,7 +672,7 @@ function setParam(key, v, drag) {
   if (drag && state.tab !== 'sens' && slow(liftOf())) { hold(); return; }
   invalidate(drag);
 }
-/* ползунок тянут, а расчёт медленный: не считаем каждое положение, только отмечаем, что графики устарели */
+/* ползунок тянут, а расчет медленный: не считаем каждое положение, только отмечаем, что графики устарели */
 function hold() {
   held = true;
   clearTimeout(timer); armed = false;
@@ -650,10 +684,10 @@ function hold() {
 function release() { held = false; invalidate(); }
 /* графики и плитки бледнеют, пока считается новый вариант: чтобы старое не принимали за новое */
 function dim(on) { document.body.classList.toggle('calc', !!on); }
-/* всё, от чего зависит ответ расчёта на вкладке: по нему видно, что ответ устарел, пока считался */
+/* все, от чего зависит ответ расчета на вкладке: по нему видно, что ответ устарел, пока считался */
 const reqKey = lift => JSON.stringify([state.case, lift, state.wellMode, state.pvtV, state.pvtComp, pvtTemps(), sepPkv()]);
 let fluidTimer = null;
-/* сводка по флюиду без расчёта скважины: нужна панели параметров на вкладке чувствительности */
+/* сводка по флюиду без расчета скважины: нужна панели параметров на вкладке чувствительности */
 function refreshFluid() {
   clearTimeout(fluidTimer);
   fluidTimer = setTimeout(async () => {
@@ -668,7 +702,7 @@ function invalidate(drag) {
   dirtyAll();
   save();
   if (state.tab === 'sens') { markStale(); refreshFluid(); return; }
-  // ползунок тянут, расчёт быстрый: считаем по ходу движения, а не ждём, пока рука остановится
+  // ползунок тянут, расчет быстрый: считаем по ходу движения, а не ждем, пока рука остановится
   if (drag && armed) return;
   clearTimeout(timer);
   armed = true;
@@ -676,7 +710,7 @@ function invalidate(drag) {
   if (slow(liftOf())) dim(true);
 }
 
-/* ---------- расчёт ---------- */
+/* ---------- расчет ---------- */
 async function recalc() {
   const tab = state.tab;
   if (tab === 'sens') return;
@@ -684,9 +718,9 @@ async function recalc() {
   pending = false;
   busy++;
   const lift = liftOf(), key = reqKey(lift), sent = JSON.stringify(state.case), t0 = performance.now(), my = ++gen;
-  // пока считали, параметры поменяли: медленный ответ в таком случае не рисуем, следом уже идёт свежий
+  // пока считали, параметры поменяли: медленный ответ в таком случае не рисуем, следом уже идет свежий
   const outdated = () => slow(lift) && (armed || held || pending || reqKey(lift) !== key);
-  const note = setTimeout(() => setStatus('busy', 'считаю…'), slow(lift) ? 0 : 250);   // быстрый расчёт строкой состояния не мигает
+  const note = setTimeout(() => setStatus('busy', 'считаю…'), slow(lift) ? 0 : 250);   // быстрый расчет строкой состояния не мигает
   if (slow(lift)) dim(true);
   try {
     const r = lift === 'pvt' ? await post('/api/pvt', { case: state.case, temps: pvtTemps(), comp: state.pvtComp && state.pvtV === 'curves' ? 1 : 0 }, 'main')
@@ -697,7 +731,7 @@ async function recalc() {
       : lift === 'choke' ? await post('/api/choke', { case: Object.assign({}, state.case, { lift: state.wellMode }) }, 'main')
       : lift === 'temp' ? await post('/api/temp', { case: Object.assign({}, state.case, { lift: state.wellMode }) }, 'main')
       : await post('/api/calc', { case: Object.assign({}, state.case, { lift }) }, 'main');
-    const c = r._calc;   // ответ из кэша о скорости расчёта ничего не говорит
+    const c = r._calc;   // ответ из кэша о скорости расчета ничего не говорит
     if (c) { if (!c.cached) took[lift] = c.ms; } else { const ms = performance.now() - t0; if (ms >= 60) took[lift] = ms; }
     if (outdated()) return;
     let path = null, base = null;
@@ -721,7 +755,7 @@ async function recalc() {
     if (state.tab === tab) render(tab);
     if ((state.tab === tab || busy === 1) && !held) { dim(false); setStatus('', `готов · ${fmt((performance.now() - t0) / 1000, 2)} с`); }
   } catch (e) {
-    if (!e.superseded) { setStatus('err', 'ошибка расчёта'); dim(false); console.error(e); }   // superseded: запрос в очереди сменил более новый
+    if (!e.superseded) { setStatus('err', 'ошибка расчета'); dim(false); console.error(e); }   // superseded: запрос в очереди сменил более новый
   } finally {
     clearTimeout(note);
     busy--;
@@ -769,7 +803,7 @@ function pvtTemps() {
 function setPvtT(patch) {
   const t = state.pvtT;
   if ('from' in patch || 'to' in patch) t.touched = true;
-  // диапазон, который ещё не правили руками, каждый раз берётся от устьевой до пластовой температуры
+  // диапазон, который еще не правили руками, каждый раз берется от устьевой до пластовой температуры
   if (patch.mode === 'range' && !t.touched) t.from = t.to = null;
   Object.assign(t, patch);
   normPvtT();
@@ -800,7 +834,7 @@ function syncPvtBar(r) {
 }
 
 const PATH_PROPS = [
-  { k: 'gas', n: 'Свободный газ', u: '% объёма', f: v => v * 100 }, { k: 'pb', n: 'Pнас', u: 'атм' }, { k: 'rho', n: 'Плотность смеси', u: 'кг/м³' },
+  { k: 'gas', n: 'Свободный газ', u: '% объема', f: v => v * 100 }, { k: 'pb', n: 'Pнас', u: 'атм' }, { k: 'rho', n: 'Плотность смеси', u: 'кг/м³' },
   { k: 'mu_o', n: 'Вязкость нефти', u: 'сП', log: true }, { k: 'q_mix', n: 'Расход смеси', u: 'м³/сут' }];
 function setPvtV(v) { state.pvtV = v === 'path' ? 'path' : 'curves'; state.dirty.pvt = true; save(); recalc(); }
 /* Вид «По пути потока»: свойства потока в узлах скважины. Возвращает true, если показан он, а не кривые */
@@ -817,10 +851,10 @@ function renderPvtPath() {
     { k: 'rp', n: 'Газовый фактор', u: 'м³/м³', d: 0, t: 'Сколько газа приходится на кубометр нефти в этом потоке' },
     { k: 'pb', n: 'Pнас', u: 'атм', d: 0, t: 'Давление насыщения этого потока при местной температуре' },
     { k: 'rs', n: 'Растворено', u: 'м³/м³', d: 0, t: 'Сколько газа растворено в нефти в этой точке' },
-    { k: 'bo', n: 'Bo', u: 'м³/м³', d: 3, t: 'Объёмный коэффициент нефти' },
-    { k: 'gas', n: 'Свободный газ', u: '% объёма', d: 0, f: v => v * 100, bar: true },
+    { k: 'bo', n: 'Bo', u: 'м³/м³', d: 3, t: 'Объемный коэффициент нефти' },
+    { k: 'gas', n: 'Свободный газ', u: '% объема', d: 0, f: v => v * 100, bar: true },
     { k: 'rho', n: 'Плотность', u: 'смеси, кг/м³', d: 0 }, { k: 'mu_o', n: 'Вязкость', u: 'нефти, сП', dyn: true },
-    { k: 'q_mix', n: 'Расход', u: 'смеси, м³/сут', d: 0, t: 'Объёмный расход жидкости и свободного газа в этих условиях' }];
+    { k: 'q_mix', n: 'Расход', u: 'смеси, м³/сут', d: 0, t: 'Объемный расход жидкости и свободного газа в этих условиях' }];
   let rows = '';
   for (const p of r.points) {
     if (p.step) rows += `<tr class="step${p.id === 'pin' ? ' sepr' : ''}"><td colspan="${cols.length + 1}">↓ ${p.step}</td></tr>`;
@@ -832,23 +866,23 @@ function renderPvtPath() {
   }
   const two = r.points.some(p => p.feed === 1);
   let h = `<div class="card scroll"><div class="card-head"><h2>Флюид по пути потока<small>${r.ok ? `дебит жидкости ${fmt(r.q)} м³/сут` : 'скважина не работает'}</small></h2>` +
-    `<div class="pp-lg"><span><i></i>пластовый флюид</span>${two ? '<span><i class="f1"></i>после сепарации на приёме</span>' : ''}</div></div>` +
+    `<div class="pp-lg"><span><i></i>пластовый флюид</span>${two ? '<span><i class="f1"></i>после сепарации на приеме</span>' : ''}</div></div>` +
     `<table class="pp"><thead><tr><th scope="col">Точка</th>${cols.map(c => `<th scope="col"${c.t ? ` title="${c.t}"` : ''}>${c.n}<small>${c.u}</small></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
   const s = r.sep;
   if (s) {
     const dl = (name, a, b, unit) => `<div class="pp-d"><div class="pp-n">${name}</div><div class="pp-v">${fmt(a)} <span>→</span> <b>${fmt(b)}</b><small>${unit}</small></div></div>`;
-    h += `<div class="card pp-side"><div class="card-head"><h2>Сепарация на приёме<small>в затруб уходит ${fmt(s.k_tot * 100)}% свободного газа</small></h2></div><div class="pp-delta">` +
-      dl('Газовый фактор потока', s.rp0, s.rp1, 'м³/м³') + dl('Давление насыщения', s.pb0, s.pb1, 'атм') + dl('Свободный газ на приёме', s.gas0 * 100, s.gas1 * 100, '%') +
+    h += `<div class="card pp-side"><div class="card-head"><h2>Сепарация на приеме<small>в затруб уходит ${fmt(s.k_tot * 100)}% свободного газа</small></h2></div><div class="pp-delta">` +
+      dl('Газовый фактор потока', s.rp0, s.rp1, 'м³/м³') + dl('Давление насыщения', s.pb0, s.pb1, 'атм') + dl('Свободный газ на приеме', s.gas0 * 100, s.gas1 * 100, '%') +
       dl('Расход смеси в насос', s.q0, s.q1, 'м³/сут') + '</div></div>';
   }
   const PK = PATH_PROPS.find(x => x.k === state.pathK) || PATH_PROPS[0];
-  h += `<div class="card pp-chart"><div class="card-head"><h2>${two ? 'С сепарацией и без неё' : 'Свойства по узлам'}<small>${two ? 'давление и температура в точках те же, меняется только флюид' : 'состав потока один на всём пути'}</small></h2>` +
+  h += `<div class="card pp-chart"><div class="card-head"><h2>${two ? 'С сепарацией и без нее' : 'Свойства по узлам'}<small>${two ? 'давление и температура в точках те же, меняется только флюид' : 'состав потока один на всем пути'}</small></h2>` +
     `<div class="seg" id="pp-prop">${PATH_PROPS.map(x => `<button type="button" data-k="${x.k}"${x.k === PK.k ? ' class="on"' : ''}>${x.n}</button>`).join('')}</div></div><div class="ch" id="ch-pvt-path"></div></div>`;
   host.innerHTML = h;
   host.classList.toggle('nosep', !s);
   for (const e of $$('#pp-prop button')) e.addEventListener('click', () => { state.pathK = e.dataset.k; save(); renderPvtPath(); });
   if (r.points.length > 1) {
-    const SHORT = { res: 'Пласт', wf: 'Забой', int: 'Приём', pin: 'Вход в насос', dis: 'Выкид', wh: 'Устье', line: 'За штуцером' };
+    const SHORT = { res: 'Пласт', wf: 'Забой', int: 'Прием', pin: 'Вход в насос', dis: 'Выкид', wh: 'Устье', line: 'За штуцером' };
     const f = PK.f || (x => x), xs = r.points.map((_, i) => i), val = p => p[PK.k] == null ? null : f(p[PK.k]);
     const ser = [];
     if (two) ser.push({ name: 'без сепарации (весь газ в насос)', color: PAL.ink3, dash: '6 4', width: 1.8, dots: true, x: xs, y: r.points.map(p => p.nosep ? f(p.nosep[PK.k]) : val(p)), unit: PK.u });
@@ -859,7 +893,7 @@ function renderPvtPath() {
       yLabel: `${PK.n}, ${PK.u}`, yMin: PK.log ? undefined : 0, yMax: PK.log ? undefined : (PK.k === 'gas' ? Math.max(40, Math.ceil(top / 10) * 10) : top * 1.12), logY: !!PK.log,
       bands: iSep > 0 ? [{ x0: iSep - 1, x1: iSep, color: C.pump, label: 'сепарация' }] : [] });
   }
-  $('#pvt-path-note').textContent = `скважина и насос берутся с вкладок 2 и 3${r.t_calc ? ', температура расчётная' : ''}`;
+  $('#pvt-path-note').textContent = `скважина и насос берутся с вкладок 2 и 3${r.t_calc ? ', температура расчетная' : ''}`;
   renderMsgs($('#msg-pvt'), r.messages);
   return true;
 }
@@ -877,13 +911,13 @@ function renderPvt() {
   let h = kpi('Давление насыщения', s.pb, 'атм', 0, { cls: 'lead', baseName: BN, base: B('pb'), sub: src(s.pb_user, s.pb_corr, 0), title: 'При пластовой температуре' });
   h += kpi('Газосодержание', s.rsb_eff, 'м³/м³', 0, { baseName: BN, base: B('rsb_eff'), sub: s.rp_free > 0.5 ? `газовый фактор ${fmt(s.rp_eff)}` : 'газовый фактор такой же',
     title: 'Сколько газа растворено в кубометре нефти при давлении насыщения' });
-  h += kpi('Объёмный коэф. Bob', s.bob, 'м³/м³', 3, { baseName: BN, base: B('bob'), sub: src(s.bob_user, s.bob_corr, 3), title: 'Объёмный коэффициент нефти при давлении насыщения и пластовой температуре' });
+  h += kpi('Объемный коэф. Bob', s.bob, 'м³/м³', 3, { baseName: BN, base: B('bob'), sub: src(s.bob_user, s.bob_corr, 3), title: 'Объемный коэффициент нефти при давлении насыщения и пластовой температуре' });
   h += kpi('Вязкость при Pнас', s.muob, 'сП', dv(s.muob), { baseName: BN, base: B('muob'), sub: src(s.muob_user, s.muob_corr, dv(s.muob_corr)), title: 'Вязкость нефти при давлении насыщения и пластовой температуре' });
   h += kpi('Вязкость без газа', s.mu_dead_res, 'сП', dv(s.mu_dead_res), { baseName: BN, base: B('mu_dead_res'), sub: `при ${fmt(c.t_res)} °C; при 20 °C: ${fmt(s.mu_dead_std, dv(s.mu_dead_std))}`,
     title: 'Вязкость дегазированной нефти при пластовой температуре' });
   h += kpi('Плотность в пласте', s.rho_res, 'кг/м³', 0, { baseName: BN, base: B('rho_res'), sub: `на поверхности ${fmt(c.rho_oil)}`, title: 'Плотность нефти при пластовых давлении и температуре' });
   h += kpi('Плотность газа', s.rho_gas_sc, 'кг/м³', 2, { baseName: BN, base: B('rho_gas_sc'), sub: 'в стандартных условиях' });
-  h += comp ? kpi('Показан флюид', 'после сепарации', '', 0, { cls: 'txt', sub: `в затруб ушло ${fmt(r.comp.k_tot * 100)}% газа`, title: `Флюид, который идёт в насос и по НКТ. На приёме ЭЦН (${fmt(r.comp.p_int)} атм) в затруб ушло ${fmt(r.comp.k_tot * 100)}% свободного газа` })
+  h += comp ? kpi('Показан флюид', 'после сепарации', '', 0, { cls: 'txt', sub: `в затруб ушло ${fmt(r.comp.k_tot * 100)}% газа`, title: `Флюид, который идет в насос и по НКТ. На приеме ЭЦН (${fmt(r.comp.p_int)} атм) в затруб ушло ${fmt(r.comp.k_tot * 100)}% свободного газа` })
     : kpi('Нефть в пласте', s.saturated ? 'с газом' : 'недонасыщена', '', 0, { cls: 'txt' + (s.saturated ? ' warn' : ''),
     sub: `Pпл − Pнас = ${fmt(c.p_res - s.pb)} атм` });
   $('#kpi-pvt').innerHTML = h;
@@ -903,7 +937,7 @@ function renderPvt() {
   const endList = ends.map(i => cs[i]);
   const tl = cu => `${ft(cu.t)} °C`;
   const endsText = ends.map(i => ft(cs[i].t)).join(' и ') + ' °C';
-  const vl = [{ x: s.pb, color: PAL.ink3, label: range ? `Pнас при ${ft(c.t_res)} °C` : 'Pнас' }, comp ? { x: r.comp.p_int, color: C.pump, label: 'приём', row: 1 } : { x: c.p_res, color: C.ipr, label: 'Pпл', row: 1 }];
+  const vl = [{ x: s.pb, color: PAL.ink3, label: range ? `Pнас при ${ft(c.t_res)} °C` : 'Pнас' }, comp ? { x: r.comp.p_int, color: C.pump, label: 'прием', row: 1 } : { x: c.p_res, color: C.ipr, label: 'Pпл', row: 1 }];
   const baseLg = bcs.length ? [{ name: BASE, color: C.base, dash: '6 4' }] : [];
   /* основное свойство: по линии на каждую температуру */
   const ser = (key, color, o = {}) => {
@@ -938,7 +972,7 @@ function renderPvt() {
 
   Chart.draw($('#ch-pvt-bo'), Object.assign({}, common, one, { series: ser('bo', OIL, { unit: 'м³/м³' }),
     yMin: Math.min(1, Math.floor(low('bo') * 50) / 50), yMax: 1 + (top('bo') - 1) * 1.22,
-    yLabel: 'Объёмный коэф., м³/м³', yUnit: 'м³/м³', markers: kinks('bo', `Bob ${fmt(s.bob, 3)}`) }));
+    yLabel: 'Объемный коэф., м³/м³', yUnit: 'м³/м³', markers: kinks('bo', `Bob ${fmt(s.bob, 3)}`) }));
 
   Chart.draw($('#ch-pvt-mu'), Object.assign({}, common, lgd([{ name: 'нефть', color: C.ink }, { name: `вода: ${endsText}`, color: C.ink, dash: '6 4' }]), { logY: true,
     series: ser('mu_o', OIL, { name: 'нефть', unit: 'сП' }).concat(sec('mu_w', WAT, 'вода', { unit: 'сП', dash: '6 4' })),
@@ -988,7 +1022,7 @@ function renderNatural() {
     s.push({ name: 'база', color: C.base, dash: '6 4', width: 1.8, x: b.curves.ipr_full.q, y: b.curves.ipr_full.p, hover: false });
     s.push({ name: 'база', legend: false, color: C.base, dash: '6 4', width: 1.8, x: b.curves.q, y: b.curves.vlp, hover: false });
   }
-  s.push({ name: 'IPR: что даёт пласт', color: C.ipr, x: cu.ipr_full.q, y: cu.ipr_full.p });
+  s.push({ name: 'IPR: что дает пласт', color: C.ipr, x: cu.ipr_full.q, y: cu.ipr_full.p });
   s.push({ name: 'VLP: что нужно лифту', color: C.vlp, x: cu.q, y: cu.vlp });
   layoutMode();
   const pMax = Math.max(r.case.p_res, b ? b.case.p_res : 0);
@@ -1009,12 +1043,12 @@ function renderNatural() {
     ss.push({ name: 'доля газа в потоке', color: PAL.ink2, x: r.profile.gas.map(v => v * 100), y: r.profile.h, unit: '%' });
     pg.className = 'ch';
     Chart.draw(pg, { height: CH(), series: ss, invertY: true, hover: 'y', xMin: 0, xMax: 100, yMin: 0, yMax: r.case.h_perf * 1.06,
-      xLabel: 'Объёмная доля газа, %', yLabel: 'Глубина, м', yName: 'Глубина', yUnit: 'м' });
+      xLabel: 'Объемная доля газа, %', yLabel: 'Глубина, м', yName: 'Глубина', yUnit: 'м' });
   } else { pg.className = 'ch placeholder'; pg.textContent = 'Скважина не работает, профиля нет.'; }
   renderMsgs($('#msg-natural'), r.messages);
 }
 
-/* излом IPR обводнённой скважины: дальше кривая Вогеля продолжается прямой */
+/* излом IPR обводненной скважины: дальше кривая Вогеля продолжается прямой */
 function kneeMarker(r) {
   const k = r.ipr_knee;
   return k ? [{ x: k.q, y: k.p, color: C.ipr, hollow: true, r: 4.5, label: 'излом IPR (метод Брауна)' }] : [];
@@ -1053,7 +1087,7 @@ function profileChart(host, r, b, extra) {
   Chart.draw(host, cfg);
 }
 
-/* ---------- вкладка «Сепарация»: газ на приёме насоса ---------- */
+/* ---------- вкладка «Сепарация»: газ на приеме насоса ---------- */
 const TO_ANN = PAL.sepAnn, TO_GS = PAL.sepGs, TO_PUMP = PAL.sepPump;
 function normSepV() {
   const v = state.sepV;
@@ -1076,18 +1110,18 @@ function renderSep() {
   const hasGas = bal.free > 1e-6;
   let h = kpi('Газ в затруб', hasGas ? pc(op.k_tot) : null, '%', 0, { cls: 'lead', base: hasGas ? pcB('k_tot') : null, good: 'up',
     sub: hasGas ? `${fmt(bal.ann_nat + bal.ann_gs)} м³/сут` : 'свободного газа нет', title: 'Общий коэффициент сепарации: доля свободного газа, которая не попадает в насос' });
-  h += kpi('Естественная', hasGas ? pc(op.k_nat) : null, '%', 0, { base: hasGas ? pcB('k_nat') : null, good: 'up', cls: op.k_nat_user ? 'warn' : '', sub: op.k_nat_user ? `задано, модель ${fmt(pc(op.k_nat_calc))}%` : c.nat_model === 1 ? 'механистич.' : 'упрощённая',
+  h += kpi('Естественная', hasGas ? pc(op.k_nat) : null, '%', 0, { base: hasGas ? pcB('k_nat') : null, good: 'up', cls: op.k_nat_user ? 'warn' : '', sub: op.k_nat_user ? `задано, модель ${fmt(pc(op.k_nat_calc))}%` : c.nat_model === 1 ? 'механистич.' : 'упрощенная',
     title: 'Коэффициент естественной сепарации: доля свободного газа, уходящая в затруб без газосепаратора' });
   const gsOn = (c.gas_sep > 0 || op.k_gs_user) && hasGas;
   h += kpi('Газосепаратор', gsOn ? pc(op.k_gs) : null, '%', 0, { base: gsOn ? pcB('k_gs') : null, good: 'up', cls: op.k_gs_user ? 'warn' : '', sub: op.k_gs_user ? 'задано вручную' : c.gas_sep > 0 ? gs.name : 'не установлен',
     title: 'Коэффициент сепарации газосепаратора: доля газа, дошедшего до него, которую он сбрасывает в затруб' });
-  h += kpi('Газ в потоке', pc(op.gas_before), '%', 0, { base: pcB('gas_before'), sub: 'до сепарации', title: 'Объёмная доля свободного газа в потоке на приёме до сепарации' });
+  h += kpi('Газ в потоке', pc(op.gas_before), '%', 0, { base: pcB('gas_before'), sub: 'до сепарации', title: 'Объемная доля свободного газа в потоке на приеме до сепарации' });
   h += kpi('Газ в насос', pc(op.gas_pump), '%', 0, { base: pcB('gas_pump'), good: 'down', cls: op.gas_pump > r.gas_limit ? 'bad' : op.gas_pump > 0.1 ? 'warn' : '',
-    sub: `предел ${fmt(pc(r.gas_limit))}%`, title: 'Объёмная доля свободного газа в насосе после сепарации; предел зависит от типа насоса по работе с газом' });
-  h += kpi('Свободный газ', bal.free, 'м³/сут', 0, { base: b ? b.balance.free : null, sub: 'в ст. условиях', title: `Свободный газ на приёме, приведённый к стандартным условиям. Ещё ${fmt(bal.dissolved)} м³/сут растворено в нефти` });
-  h += kpi('Жидкость', op.vsl, 'м/с', 2, { base: B('vsl'), sub: 'в зазоре', title: 'Приведённая скорость жидкости в зазоре между колонной и корпусом насоса' });
+    sub: `предел ${fmt(pc(r.gas_limit))}%`, title: 'Объемная доля свободного газа в насосе после сепарации; предел зависит от типа насоса по работе с газом' });
+  h += kpi('Свободный газ', bal.free, 'м³/сут', 0, { base: b ? b.balance.free : null, sub: 'в ст. условиях', title: `Свободный газ на приеме, приведенный к стандартным условиям. Еще ${fmt(bal.dissolved)} м³/сут растворено в нефти` });
+  h += kpi('Жидкость', op.vsl, 'м/с', 2, { base: B('vsl'), sub: 'в зазоре', title: 'Приведенная скорость жидкости в зазоре между колонной и корпусом насоса' });
   h += kpi('Всплытие газа', op.v_inf, 'м/с', 2, { base: B('v_inf'), sub: r.pattern, title: 'Скорость всплытия пузырьков в жидкости; подпись: режим потока в зазоре по карте Беггса-Брилла' });
-  h += kpi('P на приёме', cd.p_int, 'атм', 0, { base: b ? b.cond.p_int : null, sub: cd.p_int_user ? 'задано' : cd.from_well ? 'из скважины' : 'по умолчанию', title: 'Давление на приёме' });
+  h += kpi('P на приеме', cd.p_int, 'атм', 0, { base: b ? b.cond.p_int : null, sub: cd.p_int_user ? 'задано' : cd.from_well ? 'из скважины' : 'по умолчанию', title: 'Давление на приеме' });
   h += kpi('Дебит жидкости', cd.q, 'м³/сут', 1, { base: b ? b.cond.q : null, sub: cd.q_user ? 'задан' : cd.from_well ? 'из скважины' : 'по умолчанию' });
   $('#kpi-sep').innerHTML = h;
   $('#kpi-sep').classList.add('k10');
@@ -1103,14 +1137,14 @@ function renderSep() {
   const row = (color, name, v) => `<li><i style="background:${color}"></i><span>${name}</span><b>${fmt(v)} м³/сут</b><em>${fmt(share(v))}%</em></li>`;
   const step = (v, cap, cls) => `<div class="bal-step ${cls || ''}"><b>${fmt(pc(v))}%</b><span>${cap}</span></div>`;
   $('#sep-balance').innerHTML = `
-    <div class="bal-row"><span>Весь газ на приёме</span><b>${fmt(bal.total)} м³/сут</b></div>
-    <div class="bal-bar thin">${part(bal.dissolved, PAL.oilSoft, 'растворён в нефти')}${part(bal.free, GASC, 'свободный')}</div>
-    <div class="bal-note">растворён в нефти ${fmt(bal.dissolved)}, свободный ${fmt(bal.free)}</div>
+    <div class="bal-row"><span>Весь газ на приеме</span><b>${fmt(bal.total)} м³/сут</b></div>
+    <div class="bal-bar thin">${part(bal.dissolved, PAL.oilSoft, 'растворен в нефти')}${part(bal.free, GASC, 'свободный')}</div>
+    <div class="bal-note">растворен в нефти ${fmt(bal.dissolved)}, свободный ${fmt(bal.free)}</div>
     <div class="bal-row"><span>Куда уходит свободный газ</span></div>
     <div class="bal-bar">${hasGas ? part(bal.ann_nat, TO_ANN, 'в затруб сам') + part(bal.ann_gs, TO_GS, 'в затруб через газосепаратор') + part(bal.pump, TO_PUMP, 'в насос') : '<i style="flex:1;background:var(--soft-2)"></i>'}</div>
     <ul class="bal-legend">${row(TO_ANN, 'в затруб сам', bal.ann_nat)}${row(TO_GS, 'в затруб через газосепаратор', bal.ann_gs)}${row(TO_PUMP, 'в насос', bal.pump)}</ul>
     <div class="bal-chain">${step(op.gas_before, 'газа в потоке')}<span class="bal-arrow">→</span>${step(op.gas_nat, 'после естественной')}<span class="bal-arrow">→</span>${step(op.gas_pump, 'в насосе', op.gas_pump > r.gas_limit ? 'bad' : '')}</div>
-    <div class="bal-note">расходы в стандартных условиях, доли по объёму в условиях приёма</div>`;
+    <div class="bal-note" title="Расходы приведены к стандартным условиям, доли газа объемные, в условиях приема">расходы: ст. условия; доли: условия приема</div>`;
 
   /* 2. естественная сепарация от дебита */
   const q = r.q, xMax = Math.max(r.q_top, b ? b.q_top : 0), pk = r.pkv, pkvMode = V.nat === 'pkv' && pk;
@@ -1119,7 +1153,7 @@ function renderSep() {
   if (document.activeElement !== $('#sep-pkv')) $('#sep-pkv').value = V.pkv;
   let s = [];
   const nat = $('#ch-s-nat'), gsh = $('#ch-s-gs');
-  const noGas = 'Свободного газа на приёме нет: давление выше давления насыщения. Снизьте давление на приёме, чтобы увидеть сепарацию.';
+  const noGas = 'Свободного газа на приеме нет: давление выше давления насыщения. Снизьте давление на приеме, чтобы увидеть сепарацию.';
   for (const e of [nat, gsh]) { e.className = hasGas ? 'ch' : 'ch placeholder'; if (!hasGas) e.textContent = noGas; }
   if (!hasGas) { /* графики сепарации строить не для чего */ } else if (pkvMode) {
     s.push({ name: 'насос работает постоянно', color: C.base, width: 2, x: q, y: r.curves.k_mech.map(pc), unit: '%' });
@@ -1131,14 +1165,14 @@ function renderSep() {
     const main = c.nat_model === 1 ? 'k_mech' : 'k_simple', other = c.nat_model === 1 ? 'k_simple' : 'k_mech';
     if (b) s.push({ name: 'база', color: C.base, dash: '6 4', width: 1.8, x: b.q, y: b.curves.k_nat.map(pc), hover: false });
     r.casings.forEach((cs, i) => s.push({ name: `колонна ${fmt(cs.d)} мм`, color: FAM_COLORS[[4, 5, 7][i % 3]], width: 1.5, opacity: 0.85, x: q, y: cs.k.map(pc), unit: '%' }));
-    s.push({ name: c.nat_model === 1 ? 'упрощённая модель' : 'механистическая модель', color: TO_ANN, dash: '2 5', width: 1.8, x: q, y: r.curves[other].map(pc), unit: '%' });
-    s.push({ name: `колонна ${fmt(r.geom.d_cas)} мм, ${c.nat_model === 1 ? 'механистическая' : 'упрощённая'}`, color: TO_ANN, x: q, y: r.curves[main].map(pc), unit: '%' });
+    s.push({ name: c.nat_model === 1 ? 'упрощенная модель' : 'механистическая модель', color: TO_ANN, dash: '2 5', width: 1.8, x: q, y: r.curves[other].map(pc), unit: '%' });
+    s.push({ name: `колонна ${fmt(r.geom.d_cas)} мм, ${c.nat_model === 1 ? 'механистическая' : 'упрощенная'}`, color: TO_ANN, x: q, y: r.curves[main].map(pc), unit: '%' });
     Chart.draw(nat, { height: CH(300), series: s, xMin: 0, xMax, yMin: 0, yMax: 105, xLabel: 'Дебит жидкости на поверхности, м³/сут', yLabel: 'В затруб, % свободного газа',
       xName: 'Q', xUnit: 'м³/сут', yUnit: '%', hlines: op.k_nat_user ? [{ y: pc(op.k_nat), color: C.ink, label: 'задано вручную' }] : [],
       markers: [{ x: op.q, y: pc(op.k_nat), color: C.ink, pulse: true, label: `${op.k_nat_user ? 'задано' : 'сейчас'} ${fmt(pc(op.k_nat))}%` }] });
   }
 
-  /* 3. траектории пузырьков у приёма */
+  /* 3. траектории пузырьков у приема */
   const tr = r.tracks, tk = $('#ch-s-track');
   if (tr.limit.x.length) {
     s = [{ name: 'граница зоны поворота потока', color: PAL.ink3, dash: '5 4', width: 1.4, x: [0, tr.gap], y: [0, tr.h] }];
@@ -1146,12 +1180,12 @@ function renderSep() {
     tr.captured.forEach((t, i) => s.push({ name: 'попадает в насос', legend: i === 0, color: TO_PUMP, width: 1.6, x: t.x, y: t.y }));
     s.push({ name: 'предельная траектория', color: C.ink, width: 2.6, x: tr.limit.x, y: tr.limit.y });
     tk.className = 'ch';
-    // как в VBA: ниже зоны поворота пузырьки всплывают вертикально (от -0,2·h), уходящие в затруб видны и выше приёма (до 1,2·h)
-    Chart.draw(tk, { height: CH(300), series: s, hover: false, xMin: 0, xMax: tr.gap, yMin: -tr.h * 0.2, yMax: tr.h * 1.25, xLabel: 'Расстояние от корпуса насоса до колонны, мм', yLabel: 'Высота над низом приёма, см',
+    // как в VBA: ниже зоны поворота пузырьки всплывают вертикально (от -0,2·h), уходящие в затруб видны и выше приема (до 1,2·h)
+    Chart.draw(tk, { height: CH(300), series: s, hover: false, xMin: 0, xMax: tr.gap, yMin: -tr.h * 0.2, yMax: tr.h * 1.25, xLabel: 'Расстояние от корпуса насоса до колонны, мм', yLabel: 'Высота над низом приема, см',
       bands: [{ x0: 0, x1: tr.ri, color: TO_PUMP, label: 'в насос' }, { x0: tr.ri, x1: tr.gap, color: TO_ANN, label: 'в затруб' }],
-      hlines: [{ y: tr.h, color: PAL.ink3, label: 'верх приёма' }, { y: 0, color: PAL.ink3, label: 'низ приёма' }],
+      hlines: [{ y: tr.h, color: PAL.ink3, label: 'верх приема' }, { y: 0, color: PAL.ink3, label: 'низ приема' }],
       markers: [{ x: tr.ri, y: tr.hi != null ? tr.hi : tr.h * tr.ri / tr.gap, color: C.ink, r: 4, label: `в затруб ${fmt(pc(op.k_mech))}%` }] });
-  } else { tk.className = 'ch placeholder'; tk.textContent = 'Свободного газа на приёме нет: траектории строить не для чего.'; }
+  } else { tk.className = 'ch placeholder'; tk.textContent = 'Свободного газа на приеме нет: траектории строить не для чего.'; }
 
   /* 4. характеристика газосепаратора */
   $$('#sep-gsx button').forEach(x => x.classList.toggle('on', x.dataset.v === V.gsx));
@@ -1173,7 +1207,7 @@ function renderSep() {
   $('#sep-rank').innerHTML = hasGas ? r.rank.map(x => `<button type="button" class="rk${x.id === c.gas_sep ? ' on' : ''}${x.in_range ? '' : ' out'}" data-id="${x.id}"
       title="${x.in_range ? 'Режим внутри области стендовых испытаний' : 'Режим вне области стендовых испытаний: значение получено продолжением характеристики'}">
       <span class="rk-name">${x.name}</span><span class="rk-bar"><i style="width:${pc(x.k).toFixed(1)}%"></i></span><span class="rk-val">${fmt(pc(x.k))}%</span></button>`).join('')
-    : '<div class="ch placeholder">Свободного газа на приёме нет.</div>';
+    : '<div class="ch placeholder">Свободного газа на приеме нет.</div>';
   for (const e of $$('#sep-rank .rk')) e.addEventListener('click', () => setParam('gas_sep', Number(e.dataset.id) === state.case.gas_sep ? 0 : Number(e.dataset.id)));
   $('#sep-rank-note').textContent = hasGas ? `газа на входе ${fmt(pc(gs.g_in))}%, дебит ${fmt(op.q)} м³/сут, ${fmt(c.freq, c.freq % 1 ? 1 : 0)} Гц` : '';
 
@@ -1184,7 +1218,7 @@ function renderSep() {
   s.push({ name: 'после естественной сепарации', color: TO_ANN, width: c.gas_sep > 0 ? 1.8 : 2.6, x: q, y: r.curves.gas_nat.map(pc), unit: '%' });
   if (c.gas_sep > 0) s.push({ name: 'в насосе, с газосепаратором', color: TO_PUMP, x: q, y: r.curves.gas_pump.map(pc), unit: '%' });
   const gTop = Math.min(100, Math.max(40, Math.ceil(Math.max(...r.curves.gas_before, r.gas_limit) * 100 / 10) * 10 + 10));
-  Chart.draw($('#ch-s-gas'), { height: CH(300), series: s, xMin: 0, xMax, yMin: 0, yMax: gTop, xLabel: 'Дебит жидкости на поверхности, м³/сут', yLabel: 'Доля газа по объёму, %',
+  Chart.draw($('#ch-s-gas'), { height: CH(300), series: s, xMin: 0, xMax, yMin: 0, yMax: gTop, xLabel: 'Дебит жидкости на поверхности, м³/сут', yLabel: 'Доля газа по объему, %',
     xName: 'Q', xUnit: 'м³/сут', yUnit: '%', hlines: [{ y: pc(r.gas_limit), color: PAL.warn, label: 'предел для насоса' }],
     markers: [{ x: op.q, y: pc(op.gas_pump), color: C.ink, pulse: true, label: `в насосе ${fmt(pc(op.gas_pump))}%` }] });
   renderMsgs($('#msg-sep'), r.messages);
@@ -1199,14 +1233,14 @@ function renderBench() {
   const zoneCls = op.zone === 'ok' ? '' : 'warn';
   const lk = op.locked;
   let h = kpi('Перепад', op.dp, 'атм', 1, { cls: 'lead' + (op.dp < 0 ? ' bad' : ''), base: B('dp'), good: 'up',
-    sub: lk ? 'срыв подачи' : r.nogas ? `${fmt(op.dp_nogas)} без газа` : 'поправка на газ выключена', title: 'Перепад давления: на выкиде минус на приёме' });
-  h += kpi('P на приёме', op.p_int, 'атм', 0, { base: B('p_int'), sub: cd.p_int_user ? 'задано' : cd.from_well ? 'из скважины' : 'по умолчанию', title: 'Давление на приёме' });
+    sub: lk ? 'срыв подачи' : r.nogas ? `${fmt(op.dp_nogas)} без газа` : 'поправка на газ выключена', title: 'Перепад давления: на выкиде минус на приеме' });
+  h += kpi('P на приеме', op.p_int, 'атм', 0, { base: B('p_int'), sub: cd.p_int_user ? 'задано' : cd.from_well ? 'из скважины' : 'по умолчанию', title: 'Давление на приеме' });
   h += kpi('P на выкиде', lk ? null : op.p_dis, 'атм', 0, { base: lk ? null : B('p_dis'), sub: `дебит ${fmt(op.q, 1)} м³/сут`, title: 'Давление на выкиде' });
-  h += kpi('T на приёме', op.t_int, '°C', 0, { base: B('t_int'), sub: cd.t_int_user ? 'задано' : 'по геотерме', title: 'Температура на приёме' });
+  h += kpi('T на приеме', op.t_int, '°C', 0, { base: B('t_int'), sub: cd.t_int_user ? 'задано' : 'по геотерме', title: 'Температура на приеме' });
   h += kpi('T на выкиде', lk ? null : op.t_dis, '°C', 0, { base: lk ? null : B('t_dis'), cls: op.hot && !lk ? 'warn' : '', sub: lk ? '' : `нагрев +${fmt(op.heat, 1)} °C`, title: 'Температура на выкиде' });
-  h += kpi('Газ на приёме', op.gas_int * 100, '%', 0, { base: pcB('gas_int'), good: 'down', cls: op.gas_int > r.gas_limit ? 'bad' : op.gas_int > 0.1 ? 'warn' : '',
-    sub: `${fmt(op.gas_before * 100)}% в потоке`, title: 'Объёмная доля свободного газа: в насосе после сепарации и в потоке до неё' });
-  h += kpi('Подача смеси', op.q_mix_int, 'м³/сут', 0, { base: B('q_mix_int'), cls: zoneCls, sub: lk ? 'на приёме' : `${fmt(op.q_mix_dis)} на выкиде`, title: 'Объёмный расход смеси в условиях приёма' });
+  h += kpi('Газ на приеме', op.gas_int * 100, '%', 0, { base: pcB('gas_int'), good: 'down', cls: op.gas_int > r.gas_limit ? 'bad' : op.gas_int > 0.1 ? 'warn' : '',
+    sub: `${fmt(op.gas_before * 100)}% в потоке`, title: 'Объемная доля свободного газа: в насосе после сепарации и в потоке до нее' });
+  h += kpi('Подача смеси', op.q_mix_int, 'м³/сут', 0, { base: B('q_mix_int'), cls: zoneCls, sub: lk ? 'на приеме' : `${fmt(op.q_mix_dis)} на выкиде`, title: 'Объемный расход смеси в условиях приема' });
   h += kpi('Напор', lk ? null : op.head, 'м', 0, { base: lk ? null : B('head'), cls: lk || op.head < 0 ? 'bad' : '', sub: lk ? 'срыв подачи' : `${fmt(op.head_stage, 2)} м на ступень` });
   h += kpi('КПД насоса', op.eff * 100, '%', 0, { base: pcB('eff'), good: 'up', sub: `${fmt(Math.max(...r.water.eff) * 100)}% по паспорту` });
   h += kpi('Мощность', op.power_kw, 'кВт', 1, { base: B('power_kw'), good: 'down', sub: `${fmt(op.power_fluid_kw, 1)} кВт полезная`, title: 'Мощность на валу насоса' });
@@ -1219,7 +1253,7 @@ function renderBench() {
   layoutMode();
 
   const q = r.q, xMax = Math.max(r.q_top, b ? b.q_top : 0);
-  const opName = cd.linked ? 'режим скважины' : 'расчётная точка';
+  const opName = cd.linked ? 'режим скважины' : 'расчетная точка';
   const zone = (r.zone.q_min != null && r.zone.q_max != null) ? [{ x0: r.zone.q_min, x1: r.zone.q_max, color: C.pump, label: 'рабочая зона' }] : [];
   const common = { height: CH(300), xMin: 0, xMax, xLabel: 'Дебит жидкости на поверхности, м³/сут', xName: 'Q', xUnit: 'м³/сут', bands: zone };
   const baseS = (y, o = {}) => b ? [Object.assign({ name: 'база', color: C.base, dash: '6 4', width: 1.8, x: b.q, y, hover: false }, o)] : [];
@@ -1242,15 +1276,15 @@ function renderBench() {
   s.push({ name: 'доля газа (правая ось)', color: GASC, dash: '6 4', width: 1.8, x: nd.stage, y: nd.gas.map(v => v * 100), unit: '%', axis: 'y2' });
   const last = nd.stage.length - 1;
   Chart.draw($('#ch-b-st'), { height: CH(300), series: s, xMin: 0, xMax: Math.max(c.stages, bn ? bn.stage[bn.stage.length - 1] : 0), yMin: Math.min(0, Math.floor(Math.min(...nd.p) / 10) * 10), yMax: pTop * 1.12,
-    y2Min: 0, y2Max: gTop, xLabel: 'Номер ступени (от приёма к выкиду)', yLabel: 'Давление, атм', y2Label: 'Доля газа, %', xName: 'Ступень', xUnit: '', yUnit: 'атм',
-    markers: [{ x: 0, y: nd.p[0], color: C.pump, r: 4, note: `приём ${fmt(nd.p[0])}` }, { x: nd.stage[last], y: nd.p[last], color: lk ? HOT : C.pump, r: 4, note: lk ? 'давление упало до нуля' : `выкид ${fmt(nd.p[last])}`, noteColor: lk ? HOT : C.pump }] });
+    y2Min: 0, y2Max: gTop, xLabel: 'Номер ступени (от приема к выкиду)', yLabel: 'Давление, атм', y2Label: 'Доля газа, %', xName: 'Ступень', xUnit: '', yUnit: 'атм',
+    markers: [{ x: 0, y: nd.p[0], color: C.pump, r: 4, note: `прием ${fmt(nd.p[0])}` }, { x: nd.stage[last], y: nd.p[last], color: lk ? HOT : C.pump, r: 4, note: lk ? 'давление упало до нуля' : `выкид ${fmt(nd.p[last])}`, noteColor: lk ? HOT : C.pump }] });
 
   /* 3. температура на выкиде от подачи */
   const tLo = Math.floor((op.t_int - 3) / 5) * 5, tHi = Math.ceil((r.t_cap + 2) / 5) * 5;
   s = baseS(b ? b.mix.t_dis : null);
   s.push({ name: 'на выкиде', color: HOT, x: q, y: r.mix.t_dis, unit: '°C' });
   Chart.draw($('#ch-b-t'), Object.assign({}, common, { series: s, yMin: tLo, yMax: tHi, yLabel: 'Температура, °C', yUnit: '°C',
-    hlines: [{ y: op.t_int, color: C.ipr, label: 'на приёме' }],
+    hlines: [{ y: op.t_int, color: C.ipr, label: 'на приеме' }],
     markers: [{ x: op.q, y: Math.min(op.t_dis, tHi), color: C.ink, r: 4.5, label: lk ? 'срыв подачи' : `нагрев +${fmt(op.heat, 1)} °C` }] }));
 
   /* 4. деградация напора по газу: все модели */
@@ -1263,7 +1297,7 @@ function renderBench() {
   const gi = op.gas_int * 100;
   Chart.draw($('#ch-b-degr'), { height: CH(300), series: s, xMin: 0, xMax: 90, yMin: -0.12, yMax: 1.12, xLabel: 'Доля свободного газа, %', yLabel: 'Множитель к напору ступени',
     xName: 'Газ', xUnit: '%', hlines: [{ y: 0, color: HOT, label: 'срыв подачи' }],
-    vlines: gi > 0.5 ? [{ x: gi, color: PAL.ink3, label: `на приёме ${fmt(gi)}%` }] : [],
+    vlines: gi > 0.5 ? [{ x: gi, color: PAL.ink3, label: `на приеме ${fmt(gi)}%` }] : [],
     markers: c.gas_model > 0 ? [{ x: gi, y: Math.max(op.k_int, -0.12), color: C.ink, r: 4.5, label: op.k_int > 0 ? `×${fmt(op.k_int, 2)}` : 'меньше нуля' }] : [] });
 
   /* 5. КПД и мощность от подачи */
@@ -1283,7 +1317,7 @@ function renderBench() {
   s.push({ name: 'напор ступени', color: C.pump, x: md.stage, y: md.head, unit: 'м' });
   s.push({ name: 'множитель по газу (правая ось)', color: GASC, dash: '6 4', width: 1.8, x: md.stage, y: md.k.map(v => Math.max(v, -0.2)), axis: 'y2' });
   Chart.draw($('#ch-b-head'), { height: CH(300), series: s, xMin: 0, xMax: c.stages, yMin: Math.min(0, Math.max(-0.25 * hTop, Math.min(...md.head))), yMax: hTop * 1.2, y2Min: -0.2, y2Max: 1.2,
-    xLabel: 'Номер ступени (от приёма к выкиду)', yLabel: 'Напор ступени, м', y2Label: 'Множитель по газу', xName: 'Ступень', xUnit: '', yUnit: 'м',
+    xLabel: 'Номер ступени (от приема к выкиду)', yLabel: 'Напор ступени, м', y2Label: 'Множитель по газу', xName: 'Ступень', xUnit: '', yUnit: 'м',
     hlines: [{ y: 0, color: PAL.ink3 }] });
   renderMsgs($('#msg-bench'), r.messages);
 }
@@ -1298,15 +1332,15 @@ function renderEsp() {
   else h += '<div class="kpi stopped"><div class="k-label">Состояние</div><div class="k-val">Нет рабочей точки</div><div class="k-delta"></div></div>';
   h += kpi('Дебит нефти', op ? op.q_oil : null, 'м³/сут', 1, { base: B('q_oil'), good: 'up' });
   h += kpi('Забойное давление', op ? op.p_wf : null, 'атм', 0, { base: B('p_wf') });
-  h += kpi('Давление на приёме', op ? op.p_int : null, 'атм', 0, { base: B('p_int') });
+  h += kpi('Давление на приеме', op ? op.p_int : null, 'атм', 0, { base: B('p_int') });
   const gp = op ? op.gas_pump * 100 : null;
-  h += kpi('Газ на приёме', gp, '%', 0, { base: B('gas_pump') != null ? B('gas_pump') * 100 : null, good: 'down',
-    cls: op ? (op.gas_pump > r.gas_limit ? 'bad' : op.gas_pump > 0.1 ? 'warn' : '') : '', title: 'Объёмная доля свободного газа в насосе после сепарации' });
+  h += kpi('Газ на приеме', gp, '%', 0, { base: B('gas_pump') != null ? B('gas_pump') * 100 : null, good: 'down',
+    cls: op ? (op.gas_pump > r.gas_limit ? 'bad' : op.gas_pump > 0.1 ? 'warn' : '') : '', title: 'Объемная доля свободного газа в насосе после сепарации' });
   h += kpi('Напор насоса', op ? op.head : null, 'м', 0, { base: B('head'), cls: op && op.head < 0 ? 'bad' : '', title: 'Минус: насос не добавляет давление, а отнимает' });
   h += kpi('КПД насоса', op ? op.eff * 100 : null, '%', 0, { base: B('eff') != null ? B('eff') * 100 : null, good: 'up' });
   h += kpi('Мощность', op ? op.power_el_kw : null, 'кВт', 1, { base: B('power_el_kw'), good: 'down', title: `Потребляемая, оценка: мощность на валу / ${META.motor_eff}` });
   h += kpi('Энергия на тонну нефти', op ? op.energy_kwh_t_oil : null, 'кВт·ч/т', 0, { base: B('energy_kwh_t_oil'), good: 'down' });
-  h += kpi('Динамический уровень', op ? op.h_dyn : null, 'м', 0, { base: B('h_dyn'), sub: op ? (op.ann_model === 1 ? 'как в Unifloc VBA' : op.ann_model === 2 ? 'барботаж, кольцо' : `при Pзатр ${fmt(op.p_cas)} атм`) : '', title: 'Оценка: над уровнем газ под затрубным давлением, ниже до приёма дегазированная нефть' });
+  h += kpi('Динамический уровень', op ? op.h_dyn : null, 'м', 0, { base: B('h_dyn'), sub: op ? (op.ann_model === 1 ? 'как в Unifloc VBA' : op.ann_model === 2 ? 'барботаж, кольцо' : `при Pзатр ${fmt(op.p_cas)} атм`) : '', title: 'Оценка: над уровнем газ под затрубным давлением, ниже до приема дегазированная нефть' });
   $('#kpi-esp').innerHTML = h;
   $('#kpi-esp').classList.add('k10');
   layoutMode();
@@ -1338,14 +1372,14 @@ function renderEsp() {
     bands: r.gas_lock ? [{ x0: r.gas_lock.q_from, x1: xMax, color: PAL.bad, label: r.gas_lock.limit ? 'газа больше ' + fmt(r.gas_lock.limit * 100) + '%: срыв подачи' : 'срыв подачи по газу' }] : [],
     series: [
       { name: 'перепад на насосе', color: C.pump, x: cu.q, y: cu.dp_pump },
-      { name: 'нужно для подъёма до устья', color: C.vlp, x: cu.q, y: cu.dp_req },
+      { name: 'нужно для подъема до устья', color: C.vlp, x: cu.q, y: cu.dp_req },
     ],
     hlines: dlow < 0 ? [{ y: 0, color: PAL.ink, dash: '0', label: '' }] : [],
     xLabel: 'Дебит жидкости, м³/сут', yLabel: 'Перепад давления, атм', xName: 'Q', xUnit: 'м³/сут', yUnit: 'атм',
     markers: op ? [{ x: op.q_liq, y: op.dp_pump, color: C.ink, pulse: true, label: 'рабочая точка', note: `${op.dp_pump > 0 ? '+' : '−'}${fmt(Math.abs(op.dp_pump))} атм` }] : [],
   });
 
-  // что идёт через насос: жидкость на поверхности, она же в условиях приёма, смесь с газом
+  // что идет через насос: жидкость на поверхности, она же в условиях приема, смесь с газом
   const ps = r.passport;
   Chart.draw($('#ch-esp-q'), {
     height: CH(), xMin: 0, xMax, yMin: 0, yMax: Math.max(ps.q_max * 1.3, op ? op.q_mix_before * 1.12 : 0),
@@ -1353,11 +1387,11 @@ function renderEsp() {
     hlines: [{ y: ps.q_max, color: PAL.bad, label: 'максимальная подача насоса' }],
     series: [
       { name: 'жидкость на поверхности', color: C.base, dash: '6 4', width: 1.8, x: cu.q, y: cu.q },
-      { name: 'жидкость на приёме', color: C.ipr, width: 2, x: cu.q, y: cu.q_liq_rc },
+      { name: 'жидкость на приеме', color: C.ipr, width: 2, x: cu.q, y: cu.q_liq_rc },
       { name: 'смесь с газом до сепарации', color: C.pump, dash: '2 5', width: 2, x: cu.q, y: cu.q_mix_before },
       { name: 'смесь в насос', color: C.pump, x: cu.q, y: cu.q_mix },
     ],
-    xLabel: 'Дебит жидкости на поверхности, м³/сут', yLabel: 'Расход в условиях приёма, м³/сут', xName: 'Q', xUnit: 'м³/сут', yUnit: 'м³/сут',
+    xLabel: 'Дебит жидкости на поверхности, м³/сут', yLabel: 'Расход в условиях приема, м³/сут', xName: 'Q', xUnit: 'м³/сут', yUnit: 'м³/сут',
     markers: op ? [{ x: op.q_liq, y: op.q_mix, color: C.ink, pulse: true, label: 'рабочая точка', note: `смесь ${fmt(op.q_mix)}` }] : [],
   });
 
@@ -1367,7 +1401,7 @@ function renderEsp() {
   pser.push({ name: 'КПД, %', color: C.eff, width: 1.8, axis: 'y2', x: ps.q, y: ps.eff.map(v => v * 100), unit: '%' });
   const mk = [];
   if (op) {
-    // по мере роста давления в насосе газ растворяется и объём потока уменьшается:
+    // по мере роста давления в насосе газ растворяется и объем потока уменьшается:
     // первая ступень работает на подаче q_mix, последняя на q_mix_dis
     const qa = Math.min(op.q_mix_dis, op.q_mix), qb = Math.max(op.q_mix_dis, op.q_mix);
     const sx = [], sy = [];
@@ -1380,7 +1414,7 @@ function renderEsp() {
     xMax: Math.max(ps.q_max, op ? Math.min(op.q_mix, ps.q_max * 1.4) : 0, Math.abs(r.case.freq - 50) > 0.2 ? ps.q50[ps.q50.length - 1] : 0) * 1.03,
     yMin: 0, y2Min: 0, y2Max: 100,
     bands: [{ x0: ps.q_opt_min, x1: ps.q_opt_max, color: C.pump, label: 'рабочая зона' }],
-    xLabel: 'Подача через насос (в условиях приёма), м³/сут', yLabel: 'Напор, м', y2Label: 'КПД, %', xName: 'Q', xUnit: 'м³/сут',
+    xLabel: 'Подача через насос (в условиях приема), м³/сут', yLabel: 'Напор, м', y2Label: 'КПД, %', xName: 'Q', xUnit: 'м³/сут',
   });
 
   profileChart($('#ch-esp-prof'), r, b, {
@@ -1397,7 +1431,7 @@ function renderMotor() {
   const ldCls = (op.stall || op.load > 1.15) ? 'bad' : (op.load > 1 || op.load < 0.5) ? 'warn' : '';
   let h = kpi('Ток', op.i, 'А', 1, { cls: 'lead' + (op.i_rel > 1 ? ' bad' : ''), base: B('i'), good: 'down', sub: `номинальный ${fmt(mt.i_nom, 1)} А`, title: 'Линейный ток двигателя' });
   h += kpi('Загрузка', op.load * 100, '%', 0, { cls: ldCls, base: pcB('load'), sub: op.stall ? 'двигатель не тянет' : `момент ${fmt(op.m)} Н·м`, title: 'Момент на валу в долях номинального момента двигателя' });
-  h += kpi('U на двигателе', op.u_motor, 'В', 0, { base: B('u_motor'), cls: Math.abs(op.u_dev) > 0.05 ? 'warn' : '', sub: `расчётное ${fmt(op.u_rated)} В`, title: 'Линейное напряжение на зажимах двигателя. Расчётное: номинальное, умноженное на частоту / 50' });
+  h += kpi('U на двигателе', op.u_motor, 'В', 0, { base: B('u_motor'), cls: Math.abs(op.u_dev) > 0.05 ? 'warn' : '', sub: `расчетное ${fmt(op.u_rated)} В`, title: 'Линейное напряжение на зажимах двигателя. Расчетное: номинальное, умноженное на частоту / 50' });
   h += kpi('U на устье', op.u_surf, 'В', 0, { base: B('u_surf'), sub: mt.us_user ? 'задано' : 'под двигатель', title: 'Линейное напряжение на выходе трансформатора' });
   h += kpi('Потери в кабеле', op.p_cable_kw, 'кВт', 1, { base: B('p_cable_kw'), good: 'down', cls: op.du_rel > 0.1 ? 'warn' : '', sub: `${fmt(op.du)} В, ${fmt(op.du_rel * 100, 1)}%`, title: 'Потери мощности и падение напряжения в кабеле' });
   h += kpi('cos φ', op.cos, '', 2, { base: B('cos'), good: 'up', sub: `номинальный ${fmt(mt.cos_nom, 2)}`, title: 'Коэффициент мощности двигателя' });
@@ -1409,7 +1443,7 @@ function renderMotor() {
   $('#kpi-motor').classList.add('k10');
   const manual = cd.p_int_user || cd.t_int_user || cd.q_user || cd.sep_user;
   $('#motor-cond').innerHTML = (cd.linked ? 'как в рабочей точке скважины' : manual ? 'задан вручную' : 'по умолчанию: скважина с этим насосом не работает')
-    + ` · ${fmt(op.q, 1)} м³/сут, на приёме ${fmt(cd.p_int)} атм, на валу ${fmt(op.p_pump_kw, 1)} кВт`;
+    + ` · ${fmt(op.q, 1)} м³/сут, на приеме ${fmt(cd.p_int)} атм, на валу ${fmt(op.p_pump_kw, 1)} кВт`;
   $('#motor-link').classList.toggle('hidden', !manual);
   $('#motor-name').textContent = `${mt.name}${mt.p_user ? '' : ' (подобран)'} · кабель 3×${mt.cable_s} мм², ${fmt(mt.cable_len)} м · ${r.pump}, ${fmt(c.freq, 1)} Гц`;
   layoutMode();
@@ -1487,22 +1521,22 @@ function renderAnn() {
   const r = state.res.ann;
   if (!r) return;
   const b = state.base.ann, op = r.op, c = r.case, cd = r.cond, ms = r.models, bd = r.build, hp = op.h_pump, B = k => (b ? b.op[k] : null);
-  const stTxt = st => st === 'full' ? 'затруб залит до устья' : st === 'blown' ? 'отжат до приёма' : '';
+  const stTxt = st => st === 'full' ? 'затруб залит до устья' : st === 'blown' ? 'отжат до приема' : '';
   const short = ['простая оценка', 'как в Unifloc VBA', 'барботаж, кольцо'];
   const other = op.model === 0 ? ms[1] : ms[0];
   let h = kpi('Динамический уровень', op.h_dyn, 'м', 0, { cls: 'lead' + (op.state !== 'ok' ? ' warn' : ''), base: B('h_dyn'), sub: stTxt(op.state) || short[op.model], title: 'Глубина раздела газа и жидкости в затрубе по выбранной модели' });
-  h += kpi('Погружение', op.sub, 'м', 0, { base: B('sub'), good: 'up', cls: op.state === 'ok' && op.sub < 100 ? 'warn' : '', sub: `насос на ${fmt(hp)} м`, title: 'Сколько метров от уровня до приёма насоса' });
-  h += kpi('Затрубное давление', op.p_cas_eff, 'атм', 1, { base: B('p_cas_eff'), sub: Math.abs(op.p_cas_eff - c.p_cas) > 0.05 ? `задано ${fmt(c.p_cas)}` : `предельное ${fmt(op.p_limit)}`, title: 'Давление газа на устье затруба. Предельное: при котором уровень отжимается до приёма' });
-  h += kpi('P на приёме', op.p_int, 'атм', 0, { base: B('p_int'), sub: cd.p_int_user ? 'задано' : cd.from_well ? 'из скважины' : 'по умолчанию', title: 'Давление на приёме насоса: к нему подбирается уровень' });
+  h += kpi('Погружение', op.sub, 'м', 0, { base: B('sub'), good: 'up', cls: op.state === 'ok' && op.sub < 100 ? 'warn' : '', sub: `насос на ${fmt(hp)} м`, title: 'Сколько метров от уровня до приема насоса' });
+  h += kpi('Затрубное давление', op.p_cas_eff, 'атм', 1, { base: B('p_cas_eff'), sub: Math.abs(op.p_cas_eff - c.p_cas) > 0.05 ? `задано ${fmt(c.p_cas)}` : `предельное ${fmt(op.p_limit)}`, title: 'Давление газа на устье затруба. Предельное: при котором уровень отжимается до приема' });
+  h += kpi('P на приеме', op.p_int, 'атм', 0, { base: B('p_int'), sub: cd.p_int_user ? 'задано' : cd.from_well ? 'из скважины' : 'по умолчанию', title: 'Давление на приеме насоса: к нему подбирается уровень' });
   h += kpi('Газ в затруб', op.q_gas, 'м³/сут', 0, { base: B('q_gas'), sub: `${fmt(op.k_tot * 100)}% свободного газа`, title: 'Отсепарированный газ в стандартных условиях: естественная сепарация плюс газосепаратор' });
-  h += kpi('Плотность столба', op.rho, 'кг/м³', 0, { base: B('rho'), sub: `мёртвая нефть ${fmt(op.rho_oil)}`, title: 'Средняя плотность столба под уровнем по градиенту давления' });
-  h += kpi('Газа в столбе', op.void != null ? op.void * 100 : null, '%', 0, { base: B('void') != null ? B('void') * 100 : null, sub: op.model === 0 ? 'в простой оценке газа нет' : `труба ${fmt(ms[op.model].d)} мм`, title: 'Средняя объёмная доля газа в столбе под уровнем' });
+  h += kpi('Плотность столба', op.rho, 'кг/м³', 0, { base: B('rho'), sub: `мертвая нефть ${fmt(op.rho_oil)}`, title: 'Средняя плотность столба под уровнем по градиенту давления' });
+  h += kpi('Газа в столбе', op.void != null ? op.void * 100 : null, '%', 0, { base: B('void') != null ? B('void') * 100 : null, sub: op.model === 0 ? 'в простой оценке газа нет' : `труба ${fmt(ms[op.model].d)} мм`, title: 'Средняя объемная доля газа в столбе под уровнем' });
   h += kpi(op.model === 0 ? 'Как в Unifloc VBA' : 'Простая оценка', other.h_dyn, 'м', 0, { sub: other.state !== 'ok' ? stTxt(other.state) : `разница ${fmt(Math.abs(other.h_dyn - op.h_dyn))} м`, title: 'Уровень по другой модели при тех же условиях' });
   $('#kpi-ann').innerHTML = h;
   $('#kpi-ann').classList.add('k8');
   const manual = cd.p_int_user || cd.q_user;
   $('#ann-cond').innerHTML = (cd.linked ? 'как в рабочей точке скважины' : manual ? 'задан вручную' : 'по умолчанию: скважина с этим насосом не работает')
-    + ` · ${fmt(op.q, 1)} м³/сут, на приёме ${fmt(op.p_int)} атм, ${fmt(op.t_int)} °C`;
+    + ` · ${fmt(op.q, 1)} м³/сут, на приеме ${fmt(op.p_int)} атм, ${fmt(op.t_int)} °C`;
   $('#ann-link').classList.toggle('hidden', !manual);
   $('#ann-name').textContent = `колонна ${fmt(c.d_cas)} мм, НКТ снаружи ${fmt(op.d_tub_out)} мм · кольцо ${fmt(op.area_ring)} см², труба Unifloc ${fmt(op.area_vba)} см²`;
   layoutMode();
@@ -1523,14 +1557,14 @@ function renderAnn() {
   mk.push({ x: bd.gas_up.p[0], y: 0, color: PAL.annSoft, r: 3.5, note: `предел ${fmt(op.p_limit)}` });
   Chart.draw($('#ch-a-prof'), { height: CH(300), series: s, invertY: true, hover: 'y', xMin: 0, xMax: pTop, yMin: 0, yMax: hp * 1.06,
     xLabel: `Давление, атм (построение: ${short[bd.model]})`, yLabel: 'Глубина, м', xName: 'P', xUnit: 'атм', yUnit: 'м',
-    hlines: [{ y: hp, color: C.pump, label: 'приём насоса' }], markers: mk });
+    hlines: [{ y: hp, color: C.pump, label: 'прием насоса' }], markers: mk });
 
   /* 2. три модели рядом */
   $('#ann-models').innerHTML = `<div class="cab">${ms.map(m => `<button type="button" class="cab-row ann${m.id === op.model ? ' on' : ''}" data-m="${m.id}" title="Считать затруб по этой модели">
       <span class="cab-name">${m.name}<small>${m.id === 0 ? 'газ при z = 1, нефть без газа' : `труба ${fmt(m.d)} мм, сечение ${fmt(m.area)} см²`}</small></span>
       <span class="cab-val"><b>${m.state === 'ok' ? fmt(m.h_dyn) + ' м' : stTxt(m.state)}</b><small>столб ${fmt(m.rho)} кг/м³</small></span>
       <span class="cab-track"><i style="width:${Math.max(2, m.h_dyn / hp * 100)}%;background:${AM[m.id]}"></i></span></button>`).join('')}</div>
-    <div class="bal-note">Полоса: уровень от устья до приёма. Щелчок выбирает модель для всего стенда.</div>`;
+    <div class="bal-note">Полоса: уровень от устья до приема. Щелчок выбирает модель для всего стенда.</div>`;
   for (const e of $$('#ann-models .cab-row')) e.addEventListener('click', () => setParam('ann_model', Number(e.dataset.m)));
 
   /* 3. уровень от затрубного давления */
@@ -1539,19 +1573,19 @@ function renderAnn() {
   for (const m of [0, 1, 2]) s.push({ name: short[m], color: AM[m], width: W(m), x: P.p, y: P['h' + m], unit: 'м' });
   Chart.draw($('#ch-a-pcas'), { height: CH(300), series: s, invertY: true, xMin: 0, xMax: P.p[P.p.length - 1], yMin: 0, yMax: hp * 1.06,
     xLabel: 'Затрубное давление, атм', yLabel: 'Динамический уровень, м', xName: 'Pзатр', xUnit: 'атм', yUnit: 'м',
-    hlines: [{ y: hp, color: C.pump, label: 'приём насоса' }],
+    hlines: [{ y: hp, color: C.pump, label: 'прием насоса' }],
     vlines: op.p_limit <= P.p[P.p.length - 1] ? [{ x: op.p_limit, color: PAL.annSoft, label: `предельное ${fmt(op.p_limit)} атм` }] : [],
     markers: [{ x: c.p_cas, y: op.h_dyn, color: C.ink, pulse: true, label: `${fmt(c.p_cas)} атм: ${fmt(op.h_dyn)} м` }] });
 
   /* 4. столб под уровнем */
   const c1 = r.column['1'], c2 = r.column['2'];
   $('#ann-col-note').textContent = `газа в столбе ${fmt((c1.void_avg || 0) * 100)}% и ${fmt((c2.void_avg || 0) * 100)}%`;
-  s = [{ name: 'простая оценка: мёртвая нефть', color: AM[0], width: W(0), x: [op.rho_oil, op.rho_oil], y: [ms[0].h_dyn, hp], unit: 'кг/м³' }];
+  s = [{ name: 'простая оценка: мертвая нефть', color: AM[0], width: W(0), x: [op.rho_oil, op.rho_oil], y: [ms[0].h_dyn, hp], unit: 'кг/м³' }];
   if (c1.h.length) s.push({ name: short[1], color: AM[1], width: W(1), x: c1.rho, y: c1.h, unit: 'кг/м³' });
   if (c2.h.length) s.push({ name: short[2], color: AM[2], width: W(2), x: c2.rho, y: c2.h, unit: 'кг/м³' });
   Chart.draw($('#ch-a-col'), { height: CH(300), series: s, invertY: true, hover: 'y', xMin: 0, xMax: Math.max(1000, Math.ceil(op.rho_oil / 100) * 100), yMin: 0, yMax: hp * 1.06,
     xLabel: 'Плотность столба, кг/м³', yLabel: 'Глубина, м', xName: 'ρ', xUnit: 'кг/м³', yUnit: 'м',
-    hlines: [{ y: hp, color: C.pump, label: 'приём насоса' }],
+    hlines: [{ y: hp, color: C.pump, label: 'прием насоса' }],
     vlines: [{ x: op.rho_oil_rc, color: PAL.ink3, label: `нефть в затрубе ${fmt(op.rho_oil_rc)}` }] });
 
   /* 5. уровень от дебита */
@@ -1560,7 +1594,7 @@ function renderAnn() {
   for (const m of [0, 1, 2]) s.push({ name: short[m], color: AM[m], width: W(m), x: Q.q, y: Q['h' + m], unit: 'м' });
   Chart.draw($('#ch-a-q'), { height: CH(300), series: s, invertY: true, xMin: 0, xMax: r.q_aof, yMin: 0, yMax: hp * 1.06,
     xLabel: 'Дебит жидкости, м³/сут', yLabel: 'Динамический уровень, м', xName: 'Q', xUnit: 'м³/сут', yUnit: 'м',
-    hlines: [{ y: hp, color: C.pump, label: 'приём насоса' }],
+    hlines: [{ y: hp, color: C.pump, label: 'прием насоса' }],
     markers: cd.linked ? [{ x: op.q, y: op.h_dyn, color: C.ink, pulse: true, label: `${fmt(op.q, 1)} м³/сут: ${fmt(op.h_dyn)} м` }] : [] });
 
   /* 6. эхолот */
@@ -1568,8 +1602,8 @@ function renderAnn() {
   s = b ? [{ name: 'база', color: C.base, dash: '6 4', width: 1.8, x: b.echo.h, y: b.echo['p' + b.op.model], hover: false }] : [];
   for (const m of [0, 1, 2]) s.push({ name: short[m], color: AM[m], width: W(m), x: E.h, y: E['p' + m], unit: 'атм' });
   Chart.draw($('#ch-a-echo'), { height: CH(300), series: s, xMin: 0, xMax: hp, yMin: 0, yMax: eTop,
-    xLabel: 'Замеренный уровень, м', yLabel: 'Давление на приёме, атм', xName: 'Hдин', xUnit: 'м', yUnit: 'атм',
-    hlines: [{ y: op.p_int, color: PAL.ink3, label: `на приёме ${fmt(op.p_int)} атм` }],
+    xLabel: 'Замеренный уровень, м', yLabel: 'Давление на приеме, атм', xName: 'Hдин', xUnit: 'м', yUnit: 'атм',
+    hlines: [{ y: op.p_int, color: PAL.ink3, label: `на приеме ${fmt(op.p_int)} атм` }],
     markers: op.state === 'ok' ? [{ x: op.h_dyn, y: op.p_int, color: C.ink, pulse: true, label: `${fmt(op.h_dyn)} м` }] : [] });
   renderMsgs($('#msg-ann'), r.messages);
 }
@@ -1579,29 +1613,31 @@ function renderTemp() {
   const r = state.res.temp;
   if (!r) return;
   const c = r.case, esp = r.lift === 'esp', [lin, geo, hot] = r.variants, cur = r.model === 1 ? hot : r.model === 2 ? geo : lin, oth = r.model === 1 ? lin : hot;
-  const names = ['линейная', 'расчётная', 'по геотерме'], col = [TLIN, TCALC, TGEO], W = m => (m === r.model ? 3 : 1.8);
+  const names = ['линейная', 'расчетная', 'по геотерме'], col = [TLIN, TCALC, TGEO], W = m => (m === r.model ? 3 : 1.8);
   const v = (o, k) => (o && o.ok && o[k] != null ? o[k] : null);
-  let h = kpi('T на устье', v(cur, 't_wh'), '°C', 0, { cls: 'lead' + (cur.ok ? '' : ' bad'), sub: cur.ok ? (r.model === 1 ? 'расчёт теплообмена' : r.model === 2 ? (esp ? 'порода + нагрев в насосе' : 'как порода у поверхности') : esp ? `задано ${fmt(c.t_wh)} + нагрев в насосе` : 'задано') : 'скважина не работает', title: 'Температура потока на устье по выбранной модели' });
-  h += kpi(r.model === 1 ? 'По линейной' : 'По расчётной', v(oth, 't_wh'), '°C', 0, { sub: oth.ok && cur.ok ? `разница ${fmt(Math.abs(oth.t_wh - cur.t_wh))} °C` : (oth.ok ? '' : 'точки нет'), title: 'Температура на устье по другой модели' });
-  h += kpi('T пласта', c.t_res, '°C', 0, { sub: r.model === 1 && cur.ok ? `на забое ${fmt(cur.t_wf)} °C · ${fmt((c.t_res - c.t_amb) / c.h_perf * 100, 1)} °C/100 м` : `задана · геотерма ${fmt((c.t_res - c.t_amb) / c.h_perf * 100, 1)} °C/100 м`, title: 'Пластовая температура задаётся (вкладка «Флюид» или группа «Пласт и устье»). Геотерма: от породы у поверхности до пласта' });
-  h += kpi('T на приёме', esp ? v(cur, 't_int') : null, '°C', 0, { sub: esp ? (r.model === 1 ? 'расчёт' : 'по прямой') : 'насоса нет' });
+  let h = kpi('T на устье', v(cur, 't_wh'), '°C', 0, { cls: 'lead' + (cur.ok ? '' : ' bad'), sub: cur.ok ? (r.model === 1 ? 'расчет теплообмена' : r.model === 2 ? (esp ? 'порода + нагрев в насосе' : 'как порода у поверхности') : esp ? `задано ${fmt(c.t_wh)} + нагрев в насосе` : 'задано') : 'скважина не работает', title: 'Температура потока на устье по выбранной модели' });
+  h += kpi(r.model === 1 ? 'По линейной' : 'По расчетной', v(oth, 't_wh'), '°C', 0, { sub: oth.ok && cur.ok ? `разница ${fmt(Math.abs(oth.t_wh - cur.t_wh))} °C` : (oth.ok ? '' : 'точки нет'), title: 'Температура на устье по другой модели' });
+  h += kpi('T пласта', c.t_res, '°C', 0, { sub: r.model === 1 && cur.ok ? `на забое ${fmt(cur.t_wf)} °C · ${fmt((c.t_res - c.t_amb) / c.h_perf * 100, 1)} °C/100 м` : `задана · геотерма ${fmt((c.t_res - c.t_amb) / c.h_perf * 100, 1)} °C/100 м`, title: 'Пластовая температура задается (вкладка «Флюид» или группа «Пласт и устье»). Геотерма: от породы у поверхности до пласта' });
+  h += kpi('T на приеме', esp ? v(cur, 't_int') : null, '°C', 0, { sub: esp ? (r.model === 1 ? 'расчет' : 'по прямой') : 'насоса нет' });
   h += kpi('Нагрев в насосе', esp && cur.ok ? cur.t_dis - cur.t_int : null, '°C', 1, { sub: esp && cur.ok ? `на выкиде ${fmt(cur.t_dis)} °C` : '', title: 'Потери насоса уходят в жидкость' });
-  h += kpi('Потеряно до устья', hot.ok ? (esp ? hot.t_dis : hot.t_wf) - hot.t_wh : null, '°C', 0, { sub: 'по расчётной модели', title: esp ? 'От выкида насоса до устья' : 'От забоя до устья' });
+  h += kpi('Потеряно до устья', hot.ok ? (esp ? hot.t_dis : hot.t_wf) - hot.t_wh : null, '°C', 0, { sub: 'по расчетной модели', title: esp ? 'От выкида насоса до устья' : 'От забоя до устья' });
   h += kpi('Дебит жидкости', v(cur, 'q'), 'м³/сут', 1, { sub: cur.ok && oth.ok ? `по другой модели ${fmt(oth.q, 1)}` : '', title: 'Рабочая точка скважины по выбранной модели температуры' });
-  h += kpi('Длина релаксации', r.relax ? (esp && hot.h_lev != null && hot.h_lev < 1 ? r.relax.liq : r.relax.gas) : null, 'м', 0, { sub: r.relax ? `расход ${fmt(r.relax.w, 2)} кг/с` : '', title: 'На такой длине разница температур потока и породы падает в 2,7 раза' });
+  h += kpi('Длина релаксации', r.relax ? (esp && hot.h_lev != null && hot.h_lev < 1 ? r.relax.liq : r.relax.gas) : null, 'м', 0, { sub: r.relax ? `расход ${fmt(r.relax.w, 2)} кг/с` : '', title: 'На такой длине разница температур потока и породы падает в 2.7 раза' });
   $('#kpi-temp').innerHTML = h;
   $('#kpi-temp').classList.add('k8');
   for (const e of $$('#temp-mode button')) e.classList.toggle('on', e.dataset.mode === r.lift);
-  $('#temp-cond').textContent = `в расчёте стенда: ${r.model === 2 ? 'модель по геотерме' : names[r.model] + ' модель'}` + (cur.ok ? ` · ${fmt(cur.q, 1)} м³/сут` : ' · рабочей точки нет');
+  const all = state.tempAll, shown = o => o.ok && (all || o.model === r.model);   // на графиках: порода и выбранная модель, остальные по переключателю
+  for (const e of $$('#temp-lines button')) { const on = (e.dataset.all === '1') === all; e.classList.toggle('on', on); e.setAttribute('aria-pressed', String(on)); }
+  $('#temp-cond').textContent = `в расчете стенда: ${r.model === 2 ? 'модель по геотерме' : names[r.model] + ' модель'}` + (cur.ok ? ` · ${fmt(cur.q, 1)} м³/сут` : ' · рабочей точки нет');
   layoutMode();
 
   /* 1. температура по глубине */
   const hMax = c.h_perf, tTop = Math.ceil(Math.max(c.t_res, ...(hot.ok ? hot.prof.t : []), ...(lin.ok ? lin.prof.t : []), ...(geo.ok ? geo.prof.t : [])) * 1.08 / 10) * 10;
   let s = [{ name: 'порода', color: C.base, dash: '6 4', width: 1.8, x: r.rock.t, y: r.rock.h, unit: '°C' }];
-  for (const o of [lin, geo, hot]) if (o.ok) s.push({ name: `поток, ${names[o.model]}`, color: col[o.model], width: W(o.model), x: o.prof.t, y: o.prof.h, unit: '°C' });
+  for (const o of [lin, geo, hot]) if (shown(o)) s.push({ name: `поток, ${names[o.model]}`, color: col[o.model], width: W(o.model), x: o.prof.t, y: o.prof.h, unit: '°C' });
   const mk = [], hl = [];
   if (cur.ok) mk.push({ x: cur.t_wh, y: 0, color: col[r.model], pulse: true, label: `устье ${fmt(cur.t_wh)} °C` });
-  // пласт и забой: в расчётной модели поток на депрессии меняет температуру, подпись одна на две точки
+  // пласт и забой: в расчетной модели поток на депрессии меняет температуру, подпись одна на две точки
   const jt = hot.ok && Math.abs(hot.t_wf - c.t_res) >= 0.5;
   mk.push({ x: c.t_res, y: c.h_perf, color: C.ink, r: 4.5, note: jt ? '' : `Tпл ${fmt(c.t_res)}` }, { x: c.t_amb, y: 0, color: C.base, r: 4, note: `порода ${fmt(c.t_amb)}` });
   if (jt) mk.push({ x: hot.t_wf, y: c.h_perf, color: TCALC, r: 4.5, note: `Tпл ${fmt(c.t_res)} → забой ${fmt(hot.t_wf)}`, noteColor: C.ink });
@@ -1613,24 +1649,29 @@ function renderTemp() {
 
   /* 2. температура на устье от дебита */
   const Q = r.by_q, fin = a => a.filter(x => x != null), tq = fin(Q.t_wh);
-  s = [{ name: 'расчётная модель', color: TCALC, width: W(1), x: Q.q, y: Q.t_wh, unit: '°C' }];
-  if (esp && Q.t_int) s.push({ name: 'на приёме насоса', color: C.pump, width: 1.6, x: Q.q, y: Q.t_int, unit: '°C' });
+  s = [{ name: 'расчетная модель', color: TCALC, width: W(1), x: Q.q, y: Q.t_wh, unit: '°C' }];
+  if (esp && Q.t_int) s.push({ name: 'на приеме насоса', color: C.pump, width: 1.6, x: Q.q, y: Q.t_int, unit: '°C' });
   const hl2 = [{ y: c.t_amb, color: C.base, label: `порода у поверхности ${fmt(c.t_amb)} °C` }];
-  if (lin.ok) hl2.push({ y: lin.t_wh, color: TLIN, label: `линейная: ${fmt(lin.t_wh)} °C` });
-  if (geo.ok && esp) hl2.push({ y: geo.t_wh, color: TGEO, label: `по геотерме: ${fmt(geo.t_wh)} °C` });
+  if (shown(lin)) hl2.push({ y: lin.t_wh, color: TLIN, label: `линейная: ${fmt(lin.t_wh)} °C` });
+  if (shown(geo) && esp) hl2.push({ y: geo.t_wh, color: TGEO, label: `по геотерме: ${fmt(geo.t_wh)} °C` });
   Chart.draw($('#ch-t-q'), { height: CH(300), series: s, xMin: 0, xMax: r.q_aof, yMin: 0, yMax: Math.ceil(Math.max(c.t_res, ...tq) * 1.08 / 10) * 10,
     xLabel: 'Дебит жидкости, м³/сут', yLabel: 'Температура, °C', xName: 'Q', xUnit: 'м³/сут', yUnit: '°C', hlines: hl2,
     markers: hot.ok ? [{ x: hot.q, y: hot.t_wh, color: TCALC, pulse: r.model === 1, label: `${fmt(hot.q, 1)} м³/сут: ${fmt(hot.t_wh)} °C` }] : [] });
 
   /* 3. модели рядом */
   const dTp = o => (esp && o.ok && o.t_dis != null && o.t_int != null ? o.t_dis - o.t_int : null);   // нагрев в насосе: в линейной модели и по геотерме он прибавлен к температуре выше насоса
-  const sub = ['на устье задано число, до пласта прямая', 'поток отдаёт тепло породе, устье зависит от дебита',
-    dTp(geo) != null ? `температура породы, выше насоса + нагрев ${fmt(dTp(geo), 1)} °C` : 'поток при температуре породы: предел при Q → 0'];
-  $('#temp-models').innerHTML = `<div class="cab">${[lin, geo, hot].map(o => `<button type="button" class="cab-row tmp${o.model === r.model ? ' on' : ''}" data-m="${o.model}" title="Считать температуру по этой модели">
-      <span class="cab-name">${names[o.model][0].toUpperCase() + names[o.model].slice(1)}<small>${sub[o.model]}</small></span>
-      <span class="cab-val"><b>${o.ok ? fmt(o.t_wh) + ' °C на устье' : 'рабочей точки нет'}</b><small>${o.ok ? `${fmt(o.q, 1)} м³/сут, Pзаб ${fmt(o.p_wf)} атм` : ''}</small></span>
-      <span class="cab-track"><i style="width:${o.ok ? Math.max(2, Math.min(100, o.t_wh / c.t_res * 100)) : 0}%;background:${col[o.model]}"></i></span></button>`).join('')}</div>
-    <div class="bal-note">Полоса: температура на устье в долях пластовой. Щелчок выбирает модель для всего стенда.${esp ? ' С насосом в линейной модели и по геотерме температура выше насоса больше заданной на нагрев в насосе.' : ''}${r.heat ? ` Расчётная: U ниже насоса ${fmt(r.heat.u_cas, 1)}, НКТ в жидкости ${fmt(r.heat.u_liq, 1)}, в газе ${fmt(r.heat.u_gas, 2)} Вт/м²/°C; температуропроводность породы ${fmt(r.heat.a_form * 1e6, 2)}·10⁻⁶ м²/с.` : ''}</div>`;
+  const pumpOn = dTp(geo) != null || dTp(lin) != null;
+  // подпись в одну строку, полная формулировка в подсказке строки
+  const sub = [pumpOn ? 'задана + нагрев в насосе' : 'задана на устье', 'теплообмен с породой', pumpOn ? 'порода + нагрев в насосе' : 'T потока = T породы'];
+  const full = [`Линейная модель: на устье задано ${fmt(c.t_wh)} °C, между устьем и пластом прямая` + (dTp(lin) != null ? `; выше насоса к ней прибавлен нагрев в насосе ${fmt(dTp(lin), 1)} °C` : ''),
+    'Расчетная модель: теплообмен потока с породой по Хасану-Кабиру, температура на устье зависит от дебита и времени работы',
+    'Модель по геотерме: температура потока равна температуре породы' + (dTp(geo) != null ? `; выше насоса к ней прибавлен нагрев в насосе ${fmt(dTp(geo), 1)} °C` : ' (предел при Q → 0)')];
+  $('#temp-models').innerHTML = `<div class="cab">${[lin, geo, hot].map(o => `<button type="button" class="cab-row tmp${o.model === r.model ? ' on' : ''}" data-m="${o.model}" aria-pressed="${o.model === r.model}" title="${full[o.model]}${o.ok ? `. Дебит ${fmt(o.q, 1)} м³/сут, забойное давление ${fmt(o.p_wf)} атм` : ''}. Щелчок: считать стенд по этой модели">
+      <span class="cab-name">${names[o.model][0].toUpperCase() + names[o.model].slice(1)}</span>
+      <span class="cab-val">${o.ok ? fmt(o.t_wh) + ' °C на устье' : 'рабочей точки нет'}</span>
+      <small class="cab-sub">${sub[o.model]}</small><small class="cab-q">${o.ok ? `${fmt(o.q, 1)} м³/сут` : ''}</small>
+      <span class="cab-track" title="Полоса: температура на устье в долях пластовой"><i style="width:${o.ok ? Math.max(2, Math.min(100, o.t_wh / c.t_res * 100)) : 0}%;background:${col[o.model]}"></i></span></button>`).join('')}</div>
+    <div class="bal-note">Щелчок по строке выбирает модель для всего стенда.</div>`;
   for (const e of $$('#temp-models .cab-row')) e.addEventListener('click', () => setParam('t_model', Number(e.dataset.m)));
 
   /* 4. прогрев после запуска */
@@ -1653,11 +1694,11 @@ function renderTemp() {
   let chain = st(c.t_res, 'пласт');
   const jr = r.model === 1;
   if (jr) chain += ar + st(v(o, 't_wf'), 'забой');
-  if (esp) chain += ar + st(v(o, 't_int'), 'приём') + ar + st(v(o, 't_dis'), 'выкид');
+  if (esp) chain += ar + st(v(o, 't_int'), 'прием') + ar + st(v(o, 't_dis'), 'выкид');
   chain += ar + st(v(o, 't_wh'), 'устье');
   let rows = '';
   const rj = jr ? rowt(C.ipr, 'пласт → забой: депрессия', o.ok ? c.t_res - o.t_wf : null) : '', from = jr ? 'забой' : 'пласт', t0 = o.ok ? o.t_wf : null;
-  if (esp) rows = rj + rowt(C.vlp, `${from} → приём: по колонне`, o.ok ? t0 - o.t_int : null) + rowt(C.pump, 'насос: потери греют жидкость', o.ok ? o.t_int - o.t_dis : null)
+  if (esp) rows = rj + rowt(C.vlp, `${from} → прием: по колонне`, o.ok ? t0 - o.t_int : null) + rowt(C.pump, 'насос: потери греют жидкость', o.ok ? o.t_int - o.t_dis : null)
     + rowt(col[r.model], 'выкид → устье: по НКТ', o.ok ? o.t_dis - o.t_wh : null);
   else rows = rj + rowt(col[r.model], `${from} → устье: по НКТ`, o.ok ? t0 - o.t_wh : null);
   $('#temp-chain').innerHTML = `<div class="bal-row"><span>Температура потока, °C (${names[r.model]} модель)</span></div><div class="bal-chain top">${chain}</div>
@@ -1673,7 +1714,7 @@ function renderChoke() {
   const b = state.base.choke, op = r.op, wh = r.wellhead, c = r.case, on = c.choke_d > 0, fr = r.free, esp = r.lift === 'esp';
   const B = k => (b && b.op ? b.op[k] : null);
   let h = kpi('Дебит жидкости', op ? op.q_liq : null, 'м³/сут', 1, { cls: 'lead' + (op ? '' : ' bad'), base: B('q_liq'), good: 'up', sub: op ? `нефти ${fmt(op.q_oil, 1)} м³/сут` : 'скважина не работает' });
-  h += kpi('P на устье', op ? wh.p_wh : null, 'атм', 1, { base: b && b.op ? b.wellhead.p_wh : null, sub: on ? 'перед штуцером, расчёт' : 'задано числом', title: 'Буферное давление' });
+  h += kpi('P на устье', op ? wh.p_wh : null, 'атм', 1, { base: b && b.op ? b.wellhead.p_wh : null, sub: on ? 'перед штуцером, расчет' : 'задано числом', title: 'Буферное давление' });
   h += kpi('P в линии', on ? c.p_line : null, 'атм', 0, { sub: on ? 'после штуцера' : 'штуцера нет' });
   h += kpi('Перепад на штуцере', on && op ? wh.dp : null, 'атм', 1, { cls: on && op && wh.critical ? 'warn' : '', sub: on && op ? (wh.critical ? 'критическое истечение' : 'докритическое') : '' });
   h += kpi('Диаметр', on ? c.choke_d : null, 'мм', 1, { sub: on ? 'труба 70 мм' : 'не установлен' });
@@ -1726,7 +1767,7 @@ function renderChoke() {
       <span class="cab-name">${fmt(x.d, x.d % 1 ? 1 : 0)} мм</span>
       <span class="cab-track"><i style="width:${x.q != null ? Math.max(2, x.q / qMaxT * 100) : 0}%;background:${x.critical ? CHK : C.pump}"></i></span>
       <span class="cab-val">${x.q != null ? `<b>${fmt(x.q, 1)} м³/сут</b> · ${fmt(x.p_wh)} атм${x.critical ? ' · крит.' : ''}` : 'не работает'}</span></button>`).join('')}</div>
-    <div class="bal-note">Щелчок по строке ставит штуцер. Фиолетовым: критическое истечение. Значения сняты с графика узла, точный расчёт идёт для выбранного диаметра.</div>`;
+    <div class="bal-note">Щелчок по строке ставит штуцер. Фиолетовым: критическое истечение. Значения сняты с графика узла, точный расчет идет для выбранного диаметра.</div>`;
   for (const e of $$('#choke-table .cab-row')) e.addEventListener('click', () => setParam('choke_d', Number(e.dataset.d)));
   $('#choke-tab-note').textContent = fr ? `без штуцера ${fmt(fr.q_liq, 1)} м³/сут` : '';
 
@@ -1754,19 +1795,19 @@ function renderChoke() {
   const cn = r.chain, st = (v, cap, cls) => `<div class="bal-step ${cls || ''}"><b>${v != null ? fmt(v) : '—'}</b><span>${cap}</span></div>`, ar = '<span class="bal-arrow">→</span>';
   const rowp = (col, name, v) => `<li><i style="background:${col}"></i><span>${name}</span><b>${v != null ? (v > 0 ? '−' : '+') + fmt(Math.abs(v), 1) + ' атм' : '—'}</b><em></em></li>`;
   let chain = st(cn.p_res, 'пласт') + ar + st(cn.p_wf, 'забой');
-  if (esp && cn.p_int != null) chain += ar + st(cn.p_int, 'приём') + ar + st(cn.p_dis, 'выкид');
+  if (esp && cn.p_int != null) chain += ar + st(cn.p_int, 'прием') + ar + st(cn.p_dis, 'выкид');
   chain += ar + st(cn.p_wh, 'устье') + (on ? ar + st(cn.p_line, 'линия') : '');
   let rows = rowp(C.ipr, 'пласт → забой: депрессия', op ? cn.p_res - cn.p_wf : null);
-  if (esp && cn.p_int != null) rows += rowp(C.vlp, 'забой → приём насоса', cn.p_wf - cn.p_int) + rowp(C.pump, 'насос', cn.p_int - cn.p_dis) + rowp(C.vlp, 'выкид → устье: подъём по НКТ', cn.p_dis - cn.p_wh);
-  else rows += rowp(C.vlp, 'забой → устье: подъём по НКТ', op ? cn.p_wf - cn.p_wh : null);
+  if (esp && cn.p_int != null) rows += rowp(C.vlp, 'забой → прием насоса', cn.p_wf - cn.p_int) + rowp(C.pump, 'насос', cn.p_int - cn.p_dis) + rowp(C.vlp, 'выкид → устье: подъем по НКТ', cn.p_dis - cn.p_wh);
+  else rows += rowp(C.vlp, 'забой → устье: подъем по НКТ', op ? cn.p_wf - cn.p_wh : null);
   if (on) rows += rowp(CHK, 'устье → линия: штуцер', op ? cn.p_wh - cn.p_line : null);
   $('#choke-chain').innerHTML = `<div class="bal-row"><span>Давление в рабочей точке, атм</span></div><div class="bal-chain top">${chain}</div>
     <div class="bal-row"><span>Где оно теряется</span></div><ul class="bal-legend">${rows}</ul>
-    <div class="bal-note">${op ? 'минус: давление падает, плюс: растёт' : 'рабочей точки нет'}</div>`;
+    <div class="bal-note">${op ? 'минус: давление падает, плюс: растет' : 'рабочей точки нет'}</div>`;
   renderMsgs($('#msg-choke'), r.messages);
 }
 
-/* ---------- значок вкладки браузера: тот же знак, что в шапке, цвета берём из палитры ---------- */
+/* ---------- значок вкладки браузера: тот же знак, что в шапке, цвета берем из палитры ---------- */
 function setFavicon() {
   const svg = $('.logo svg'), cs = getComputedStyle(document.documentElement), v = n => cs.getPropertyValue(n).trim();
   if (!svg) return;
@@ -1786,7 +1827,7 @@ const zoomCards = tab => [...$('#page-' + tab + ' .charts').children].filter(c =
 function zoomName(card) {
   if (card.dataset.zname) return card.dataset.zname;
   let n = [...$('h2', card).childNodes].filter(x => x.nodeType === 3).map(x => x.textContent).join('').trim();
-  if (n.length > 26 && n.includes(':')) n = n.split(':')[0];   // длинный заголовок: берём часть до двоеточия
+  if (n.length > 26 && n.includes(':')) n = n.split(':')[0];   // длинный заголовок: берем часть до двоеточия
   return n;
 }
 function initZoom() {
@@ -1860,7 +1901,7 @@ function syncNotes() {
   $('#side-rail').title = 'Показать параметры скважины' + (pn ? `: ${pn}` : '');
   const page = $('#page-' + state.tab), badge = page && $('.nr-badge', page);
   if (!badge) return;
-  const n = $$('.msgs .msg.warn, .msgs .msg.bad', page).length;   // свёрнуто, а в пояснениях есть предупреждение: показываем метку
+  const n = $$('.msgs .msg.warn, .msgs .msg.bad', page).length;   // свернуто, а в пояснениях есть предупреждение: показываем метку
   badge.textContent = n; badge.classList.toggle('hidden', !n);
   $('.notes-rail', page).title = 'Показать пояснения и задания' + (n ? ` (предупреждений: ${n})` : '');
 }
@@ -1907,11 +1948,11 @@ function renderWell() {
   ];
   if (esp) {
     if (op) labels.push({ h: op.h_dyn, at: 'cas', color: C.ipr,
-      title: op.annulus === 'blown' ? 'Уровень отжат до приёма' : op.annulus === 'full' ? 'Затруб залит до устья' : `Динамический уровень ${fmt(op.h_dyn)} м`,
+      title: op.annulus === 'blown' ? 'Уровень отжат до приема' : op.annulus === 'full' ? 'Затруб залит до устья' : `Динамический уровень ${fmt(op.h_dyn)} м`,
       lines: [`насос под уровнем на ${fmt(op.submergence)} м`, `газ над уровнем: ${fmt(op.p_level, 1)} атм`] });
     const pl = [`${c.stages} ступеней, ${fmt(c.freq, 1)} Гц`, `глубина спуска ${fmt(c.h_pump)} м`];
     if (c.gas_sep > 0 && gs) pl.push('газосепаратор ' + gs.name);
-    if (op) pl.push(`Pприём ${fmt(op.p_int)} → Pвыкид ${fmt(op.p_dis)} атм`);
+    if (op) pl.push(`Pприем ${fmt(op.p_int)} → Pвыкид ${fmt(op.p_dis)} атм`);
     labels.push({ h: c.h_pump, pumpBody: true, at: 'pump', color: C.pump, title: pump ? pump.name : 'ЭЦН', lines: pl });
   }
   const rl = [`Pпл = ${fmt(c.p_res)} атм`];
@@ -1922,7 +1963,7 @@ function renderWell() {
   const vm = pr ? pr.vsl.map((v, i) => v + pr.vsg[i]) : [], ga = pr ? pr.hl.map(v => 1 - v) : [];
   const span = (arr, s, d, k = 1) => { const v = arr.filter((_, i) => pr.h[i] >= s.h0 - 40 && pr.h[i] <= s.h1 + 40).map(x => fmt(x * k, d)); return v.length ? (v[0] === v[v.length - 1] ? v[0] : `${v[v.length - 1]} → ${v[0]}`) : '—'; };
   const rng = s => `${fmt(Math.round(s.h0 / 10) * 10)}–${fmt(Math.round(s.h1 / 10) * 10)}`;
-  for (const s of segs) s.tip = `${s.name[0].toUpperCase() + s.name.slice(1)}: ${rng(s)} м\n` + (s.code === 'liq' ? 'течёт одна жидкость' : `газ занимает ${span(ga, s, 0, 100)}% сечения`) + `\nскорость ${span(vm, s, 2)} м/с (снизу вверх)`;
+  for (const s of segs) s.tip = `${s.name[0].toUpperCase() + s.name.slice(1)}: ${rng(s)} м\n` + (s.code === 'liq' ? 'течет одна жидкость' : `газ занимает ${span(ga, s, 0, 100)}% сечения`) + `\nскорость ${span(vm, s, 2)} м/с (снизу вверх)`;
   const names = [...new Set(segs.map(s => s.name))];
   $('#well-flow').innerHTML = segs.length ? names.map(n => { const g = []; for (const s of segs) if (s.name === n) { const p = g[g.length - 1]; if (p && Math.abs(p.h1 - s.h0) < 1) p.h1 = s.h1; else g.push({ color: s.color, h0: s.h0, h1: s.h1 }); } return `<span><i style="background:${g[0].color}"></i><b>${n}</b> ${g.map(rng).join(', ')} м</span>`; }).join('') : '<span>Скважина не работает, потока нет.</span>';
   const ab = $('#well-anim');
@@ -1943,19 +1984,19 @@ function renderWell() {
   let h = sec('Пласт', C.ipr, [row('Пластовое давление', fmt(c.p_res), 'атм'), row('Продуктивность', fmt(c.pi, 2), 'м³/сут/атм'),
     row('Давление насыщения', fmt(r.pb), 'атм'), row('Пластовая температура', fmt(c.t_res), '°C'), row('Потенциал (AOF)', fmt(r.q_aof), 'м³/сут')]);
   const fl = r.fluid || {};
-  h += sec('Флюид', PAL.ink3, [row('Обводнённость', fmt(c.fw), '%'), row('Газосодержание', fmt(fl.rsb_eff), 'м³/м³'), row('Газовый фактор', fmt(fl.rp_eff), 'м³/м³'),
+  h += sec('Флюид', PAL.ink3, [row('Обводненность', fmt(c.fw), '%'), row('Газосодержание', fmt(fl.rsb_eff), 'м³/м³'), row('Газовый фактор', fmt(fl.rp_eff), 'м³/м³'),
     row('Плотность нефти', fmt(c.rho_oil), 'кг/м³'), row('Плотность воды', fmt(c.rho_wat), 'кг/м³'), row('Плотность газа по воздуху', fmt(c.gamma_gas, 2), ''),
-    row('Объёмный коэф. при Pнас', fmt(fl.bob, 3), 'м³/м³'), row('Вязкость при Pнас', fmt(fl.muob, fl.muob < 10 ? 2 : 1), 'сП')]);
+    row('Объемный коэф. при Pнас', fmt(fl.bob, 3), 'м³/м³'), row('Вязкость при Pнас', fmt(fl.muob, fl.muob < 10 ? 2 : 1), 'сП')]);
   h += sec('Конструкция', C.vlp, [row('Перфорация', fmt(c.h_perf), 'м'), row(casName, fmt(c.d_cas, c.d_cas % 1 ? 1 : 0), 'мм внутр.'),
-    row(tubName, fmt(c.d_tub, c.d_tub % 1 ? 1 : 0), 'мм внутр.'), row('Башмак НКТ', fmt(hTub), 'м'), row(chk ? 'Устьевое давление (расчёт)' : 'Устьевое давление', chk && !op ? '—' : fmt(pwh), 'атм')]
+    row(tubName, fmt(c.d_tub, c.d_tub % 1 ? 1 : 0), 'мм внутр.'), row('Башмак НКТ', fmt(hTub), 'м'), row(chk ? 'Устьевое давление (расчет)' : 'Устьевое давление', chk && !op ? '—' : fmt(pwh), 'атм')]
     .concat(chk ? [row('Штуцер', fmt(c.choke_d, 1), 'мм'), row('Линейное давление', fmt(c.p_line), 'атм')] : []));
   if (esp) h += sec('ЭЦН', C.pump, [row('Насос', pump ? pump.name : '—', ''), row('Ступеней', c.stages, 'шт'), row('Частота', fmt(c.freq, 1), 'Гц'),
     row('Глубина спуска', fmt(c.h_pump), 'м'), row('Газосепаратор', c.gas_sep > 0 && gs ? gs.name : 'нет', ''), row('Затрубное давление', fmt(c.p_cas), 'атм')]);
   const mode = [row('Способ', esp ? 'ЭЦН' : 'фонтан', '')];
   if (op) {
     mode.push(row('Дебит жидкости', fmt(op.q_liq, 1), 'м³/сут'), row('Дебит нефти', fmt(op.q_oil, 1), 'м³/сут'), row('Забойное давление', fmt(op.p_wf), 'атм'), row('Депрессия', fmt(op.drawdown), 'атм'));
-    if (esp) mode.push(row('Давление на приёме', fmt(op.p_int), 'атм'), row('Давление на выкиде', fmt(op.p_dis), 'атм'), row('Перепад на насосе', fmt(op.dp_pump), 'атм'),
-      row('Жидкость на приёме', fmt(op.q_liq_rc, 1), 'м³/сут'), row('Смесь в насос', fmt(op.q_mix, 1), 'м³/сут'), row('Газ на приёме', fmt(op.gas_pump * 100), '%'), row('Динамический уровень', fmt(op.h_dyn), 'м'));
+    if (esp) mode.push(row('Давление на приеме', fmt(op.p_int), 'атм'), row('Давление на выкиде', fmt(op.p_dis), 'атм'), row('Перепад на насосе', fmt(op.dp_pump), 'атм'),
+      row('Жидкость на приеме', fmt(op.q_liq_rc, 1), 'м³/сут'), row('Смесь в насос', fmt(op.q_mix, 1), 'м³/сут'), row('Газ на приеме', fmt(op.gas_pump * 100), '%'), row('Динамический уровень', fmt(op.h_dyn), 'м'));
   } else mode.push(row('Состояние', 'не работает', ''));
   h += sec('Режим', C.ink, mode);
   $('#well-pass').innerHTML = h;
@@ -2005,14 +2046,14 @@ function renderProf() {
   ss = [{ name: 'доля газа в расходе', color: PAL.ink2, dash: '5 4', width: 1.8, x: pc(pr.gas), y: h, unit: '%' },
     { name: 'доля газа в сечении трубы', color: C.ink, x: gasSec, y: h, unit: '%' }];
   $('#prof-reg-note').textContent = pr.regimes.length ? pr.regime_src : 'режимы не различаются';
-  if (on('gas')) Chart.draw($('#ch-p-gas'), Object.assign({}, base, { series: ss, xMin: 0, xMax: 100, xLabel: 'Объёмная доля газа, %',
+  if (on('gas')) Chart.draw($('#ch-p-gas'), Object.assign({}, base, { series: ss, xMin: 0, xMax: 100, xLabel: 'Объемная доля газа, %',
     ybands: pr.regimes.map(g => ({ y0: g.h0, y1: g.h1, color: g.color, label: g.name })) }));
 
   /* скорости */
   const vm = pr.vsl.map((v, i) => v + pr.vsg[i]);
   ss = [{ name: 'смесь', color: C.base, dash: '6 4', width: 1.8, x: vm, y: h, unit: 'м/с' },
     { name: 'жидкость', color: C.ipr, x: pr.vsl, y: h, unit: 'м/с' }, { name: 'газ', color: C.vlp, x: pr.vsg, y: h, unit: 'м/с' }];
-  if (on('v')) Chart.draw($('#ch-p-v'), Object.assign({}, base, { series: ss, xMin: 0, xMax: Math.max(0.1, top(vm) * 1.1), xLabel: 'Приведённая скорость, м/с' }));
+  if (on('v')) Chart.draw($('#ch-p-v'), Object.assign({}, base, { series: ss, xMin: 0, xMax: Math.max(0.1, top(vm) * 1.1), xLabel: 'Приведенная скорость, м/с' }));
 
   /* плотность */
   ss = [{ name: 'если бы газ не проскальзывал', color: PAL.ink2, dash: '5 4', width: 1.8, x: pr.rho_ns, y: h, unit: 'кг/м³' },
@@ -2030,20 +2071,20 @@ function renderProf() {
     const mp = pr.map, host = $('#ch-p-map');
     if (!mp) {
       host.className = 'ch placeholder';
-      host.textContent = 'Корреляция Хагедорна-Брауна режимы течения не различает, карты у неё нет. Выберите Ансари или Беггса-Брилла (модель потока в трубе, слева).';
+      host.textContent = 'Корреляция Хагедорна-Брауна режимы течения не различает, карты у нее нет. Выберите Ансари или Беггса-Брилла (модель потока в трубе, слева).';
       $('#prof-map-note').textContent = $('#prof-map-hint').textContent = '';
     } else {
       host.className = 'ch';
       const tr = mp.track, n = tr.h.length;
       $('#prof-map-note').textContent = `${mp.src}, НКТ ${fmt(mp.d, mp.d % 1 ? 1 : 0)} мм`;
-      let t = `Фон: границы режимов для свойств флюида на устье (${fmt(mp.p)} атм, ${fmt(mp.t)} °C). Точки: ствол скважины, цвет точки это режим по свойствам на её глубине.`;
+      let t = `Фон: границы режимов для свойств флюида на устье (${fmt(mp.p)} атм, ${fmt(mp.t)} °C). Точки: ствол скважины, цвет точки это режим по свойствам на ее глубине.`;
       if (!n) t += ' Свободного газа в НКТ нет, поэтому точек на карте нет.';
       else if (tr.other) t += ` С глубиной границы немного сдвигаются: ${tr.other} из ${n} точек по своим свойствам в другом режиме, чем фон под ними.`;
       if (tr.h.length && tr.h[n - 1] < (nt ? pr.h_pump : hp) - 1) t += ` Глубже ${fmt(tr.h[n - 1], 0)} м свободного газа в НКТ нет.`;
-      if (mp.below_pump) t += ' Участок под насосом (колонна, другой диаметр) на карту не нанесён.';
+      if (mp.below_pump) t += ' Участок под насосом (колонна, другой диаметр) на карту не нанесен.';
       if (c.corr === 0) t += ' У Беггса-Брилла это карта для горизонтальной трубы: по ней выбирается формула доли жидкости.';
       $('#prof-map-hint').textContent = t;
-      Chart.regimeMap(host, { height: H, map: mp, track: tr, xLabel: 'Приведённая скорость газа, м/с', yLabel: 'Приведённая скорость жидкости, м/с',
+      Chart.regimeMap(host, { height: H, map: mp, track: tr, xLabel: 'Приведенная скорость газа, м/с', yLabel: 'Приведенная скорость жидкости, м/с',
         ends: ['устье', n ? `${fmt(tr.h[n - 1], 0)} м` : ''] });
     }
   }
@@ -2102,7 +2143,7 @@ async function runSens() {
     state.sens.sig = sig;
     if (state.tab === 'sens') renderSens();
     setStatus('', 'готов');
-  } catch (e) { setStatus('err', 'ошибка расчёта'); console.error(e); sensWait('ch-tornado', 'Нажмите «Построить».'); }
+  } catch (e) { setStatus('err', 'ошибка расчета'); console.error(e); sensWait('ch-tornado', 'Нажмите «Построить».'); }
   btn.disabled = false;
 }
 function renderSens() {
@@ -2118,7 +2159,7 @@ function renderSens() {
   if (!d.base.ok) {
     const n = document.createElement('div');
     n.className = 'msg warn';
-    n.textContent = 'В базовом варианте скважина не работает (дебит 0). Торнадо показывает, какие изменения её запускают.';
+    n.textContent = 'В базовом варианте скважина не работает (дебит 0). Торнадо показывает, какие изменения ее запускают.';
     host.appendChild(n);
   }
 }
@@ -2141,13 +2182,13 @@ function famDefaults() {
   if (isCorr) return;
   const p = META.params.find(x => x.key === key);
   let v = Number(state.case[key]);
-  if (p.auto && !(v > 0)) v = effective(key) || p.min;   // параметр в режиме «авто»: отталкиваемся от расчётного значения
+  if (p.auto && !(v > 0)) v = effective(key) || p.min;   // параметр в режиме «авто»: отталкиваемся от расчетного значения
   let a = Math.max(p.min, v * 0.5), b = Math.min(p.max, v * 1.5);
   if (key === 'fw') { a = 0; b = 90; }
   if (key === 'h_pump') b = Math.min(b, state.case.h_perf - 50);
   const d = decimals(p.step);
-  $('#fam-from').value = a.toFixed(d); $('#fam-to').value = b.toFixed(d);
-  $('#fam-from').step = $('#fam-to').step = p.step;
+  $('#fam-from').value = numText(a, d); $('#fam-to').value = numText(b, d);
+  $('#fam-from').dataset.step = $('#fam-to').dataset.step = p.step;
 }
 async function runFam() {
   const btn = $('#fam-run');
@@ -2160,7 +2201,9 @@ async function runFam() {
     let values;
     if (key === 'corr') values = META.correlations.map(c => c.id);
     else {
-      const a = Number($('#fam-from').value), b = Number($('#fam-to').value), n = Number($('#fam-n').value);
+      let a = parseNum($('#fam-from').value), b = parseNum($('#fam-to').value);
+      if (!isFinite(a) || !isFinite(b)) { famDefaults(); a = parseNum($('#fam-from').value); b = parseNum($('#fam-to').value); }   // пустое или нечисловое поле: диапазон по умолчанию
+      const n = Number($('#fam-n').value);
       const st = META.params.find(x => x.key === key).step;
       values = Array.from({ length: n }, (_, i) => Number((Math.round((a + (b - a) * i / (n - 1)) / st) * st).toFixed(4)));
     }
@@ -2168,7 +2211,7 @@ async function runFam() {
     state.fam.sig = sig;
     if (state.tab === 'sens') renderFam();
     setStatus('', 'готов');
-  } catch (e) { setStatus('err', 'ошибка расчёта'); console.error(e); sensWait('ch-fam', 'Нажмите «Построить».'); }
+  } catch (e) { setStatus('err', 'ошибка расчета'); console.error(e); sensWait('ch-fam', 'Нажмите «Построить».'); }
   btn.disabled = false;
 }
 function renderFam() {
@@ -2190,7 +2233,7 @@ function renderFam() {
   });
   const main = () => Chart.draw(host, { height: fit ? 'fit' : 420, series: s, markers: mk, xMin: 0, xMax: xMax * 1.03, yMin: 0, yMax: yMax * 1.15,
     xLabel: 'Дебит жидкости, м³/сут   (сплошные: VLP, пунктир: IPR, точки: рабочий режим)', yLabel: 'Забойное давление, атм', xName: 'Q', xUnit: 'м³/сут', yUnit: 'атм' });
-  // сначала правая часть: от неё зависит, сколько высоты достанется кривым
+  // сначала правая часть: от нее зависит, сколько высоты достанется кривым
   if (d.key === 'corr') {
     hq.className = 'msgs fam-msgs';
     hq.innerHTML = d.items.map(it => `<div class="msg">${lab(it)}: ${it.op ? `<b>${fmt(it.op.q_liq, 1)}</b> м³/сут при забойном ${fmt(it.op.p_wf, 0)} атм` : 'скважина не работает'}</div>`).join('') +
@@ -2209,7 +2252,7 @@ function renderFam() {
 }
 
 /* ---------- вкладки, сохранение ---------- */
-/* телефон: вместо ряда вкладок список разделов со стрелками «назад» и «вперёд» */
+/* телефон: вместо ряда вкладок список разделов со стрелками «назад» и «вперед» */
 function initTabPick() {
   const sel = $('#tab-sel');
   for (const g of $$('#tabs .tab-group')) {
@@ -2249,7 +2292,7 @@ function setTab(tab) {
   }
 }
 function save() {
-  try { localStorage.setItem(STORE, JSON.stringify({ tab: state.tab, preset: state.preset, case: state.case, wellMode: state.wellMode, pvtT: state.pvtT, pvtV: state.pvtV, pvtComp: state.pvtComp, notes: state.notes, side: state.side, zoom: state.zoom, pathK: state.pathK, sepV: state.sepV, profV: state.profV, fold: state.fold, all: state.all, grp: state.grp, anim: state.anim })); } catch (e) { /* без сохранения */ }
+  try { localStorage.setItem(STORE, JSON.stringify({ tab: state.tab, preset: state.preset, case: state.case, wellMode: state.wellMode, pvtT: state.pvtT, pvtV: state.pvtV, pvtComp: state.pvtComp, notes: state.notes, side: state.side, zoom: state.zoom, pathK: state.pathK, sepV: state.sepV, profV: state.profV, tempAll: state.tempAll, fold: state.fold, all: state.all, grp: state.grp, anim: state.anim })); } catch (e) { /* без сохранения */ }
 }
 function restore() {
   state.case = presetCase(state.preset);
@@ -2272,6 +2315,7 @@ function restore() {
       if (typeof s.anim === 'boolean') state.anim = s.anim;
       if (s.pvtT && (s.pvtT.mode === 'two' || s.pvtT.mode === 'range')) Object.assign(state.pvtT, s.pvtT);
       if (s.sepV) Object.assign(state.sepV, s.sepV);
+      state.tempAll = s.tempAll === true;
       if (s.fold && typeof s.fold === 'object') state.fold = s.fold;
       if (s.grp && typeof s.grp === 'object') state.grp = s.grp;
       state.all = s.all === true;
@@ -2309,9 +2353,9 @@ async function init() {
   META = window.StandLocal ? await window.StandLocal.call('/api/meta') : await (await fetch('/api/meta')).json();
   buildControls();
   restore();
-  $('#foot').innerHTML = `Версия ${META.version}${window.StandLocal ? '<span id="foot-mode">, считает в браузере</span>' : ''}. Физика: unfpy ${META.unfpy_version}${META.numba ? ' + numba' : ''} (PVT, многофазный поток, ЭЦН, сепарация); IPR: Вогель с поправкой на обводнённость. PVT сверен с Unifloc VBA.
-    Допущения: вертикальная скважина, установившийся режим, температура линейная или по теплообмену (вкладка «Температура»). Мощность и динамический уровень: оценки. Учебный стенд, не для проектных расчётов.`;
-  window.addEventListener('stand-workers', ev => { const e = $('#foot-mode'); if (e) e.textContent = ', считает в браузере' + (ev.detail > 1 ? `, потоков расчёта: ${ev.detail}` : ''); });
+  $('#foot').innerHTML = `Версия ${META.version}${window.StandLocal ? '<span id="foot-mode">, считает в браузере</span>' : ''}. Физика: unfpy ${META.unfpy_version}${META.numba ? ' + numba' : ''} (PVT, многофазный поток, ЭЦН, сепарация); IPR: Вогель с поправкой на обводненность. PVT сверен с Unifloc VBA.
+    Допущения: вертикальная скважина, установившийся режим, температура линейная или по теплообмену (вкладка «Температура»). Мощность и динамический уровень: оценки. Учебный стенд, не для проектных расчетов.`;
+  window.addEventListener('stand-workers', ev => { const e = $('#foot-mode'); if (e) e.textContent = ', считает в браузере' + (ev.detail > 1 ? `, потоков расчета: ${ev.detail}` : ''); });
   if (window.StandLocal) window.dispatchEvent(new CustomEvent('stand-workers', { detail: window.StandLocal.workers() }));
   layoutMode();
   for (const b of $$('#tabs button')) b.addEventListener('click', () => setTab(b.dataset.tab === 'prof' ? state.anTab : b.dataset.tab));
@@ -2330,18 +2374,20 @@ async function init() {
   seg('pvt-tmode', v => setPvtT({ mode: v }));
   seg('sep-nat', v => setSepV({ nat: v }, true));
   seg('sep-gsx', v => setSepV({ gsx: v }, false));
-  $('#sep-pkv').addEventListener('change', e => setSepV({ pkv: Number(e.target.value) }, true));
+  $('#sep-pkv').addEventListener('change', e => setSepV({ pkv: parseNum(e.target.value) }, true));
   $('#sep-link').addEventListener('click', () => { Object.assign(state.case, { b_pint: 0, b_tint: 0, b_q: 0 }); syncControls(); invalidate(); });
   for (const e of $$('#choke-mode button')) e.addEventListener('click', () => { state.wellMode = e.dataset.mode; state.dirty.choke = true; syncControls(); save(); recalc(); });
   for (const e of $$('#pvt-view button')) e.addEventListener('click', () => setPvtV(e.dataset.v));
   for (const e of $$('#pvt-comp button')) e.addEventListener('click', () => { state.pvtComp = Number(e.dataset.v); state.dirty.pvt = true; save(); recalc(); });
   for (const e of $$('#pvt-mode button')) e.addEventListener('click', () => { state.wellMode = e.dataset.mode; state.dirty.pvt = true; syncControls(); save(); recalc(); });
   for (const e of $$('#temp-mode button')) e.addEventListener('click', () => { state.wellMode = e.dataset.mode; state.dirty.temp = true; syncControls(); save(); recalc(); });
+  for (const e of $$('#temp-lines button')) e.addEventListener('click', () => { state.tempAll = e.dataset.all === '1'; save(); renderTemp(); });
   $('#ann-link').addEventListener('click', () => { Object.assign(state.case, { b_pint: 0, b_tint: 0, b_q: 0 }); syncControls(); invalidate(); });
   $('#motor-link').addEventListener('click', () => { Object.assign(state.case, { b_pint: 0, b_tint: 0, b_q: 0, b_sep: -1 }); syncControls(); invalidate(); });
   $('#bench-link').addEventListener('click', () => { Object.assign(state.case, { b_pint: 0, b_tint: 0, b_q: 0, b_sep: -1 }); syncControls(); invalidate(); });
-  $('#pvt-tfrom').addEventListener('change', e => setPvtT({ from: Number(e.target.value) }));
-  $('#pvt-tto').addEventListener('change', e => setPvtT({ to: Number(e.target.value) }));
+  $('#pvt-tfrom').addEventListener('change', e => setPvtT({ from: parseNum(e.target.value) }));
+  $('#pvt-tto').addEventListener('change', e => setPvtT({ to: parseNum(e.target.value) }));
+  for (const e of $$('#pvt-tfrom, #pvt-tto, #sep-pkv, #fam-from, #fam-to')) numField(e);
   $('#pvt-tn').addEventListener('change', e => setPvtT({ n: Number(e.target.value) }));
   $$('#sens-mode button').forEach(x => x.classList.toggle('on', x.dataset.v === state.sens.mode));
   $('#sens-run').addEventListener('click', runSens);
@@ -2358,7 +2404,7 @@ async function init() {
 }
 let rz = null;
 window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (!META) return; render(state.tab); if (state.tab === 'sens') { renderSens(); renderFam(); } }, 120); });
-/* подписи плиток подогнаны по ширине: её меняют и окно, и сворачивание панели, и загрузка шрифта */
+/* подписи плиток подогнаны по ширине: ее меняют и окно, и сворачивание панели, и загрузка шрифта */
 const refit = () => { if (META) fitTiles(); };
 if (window.ResizeObserver) new ResizeObserver(refit).observe($('#side-nav'));
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);

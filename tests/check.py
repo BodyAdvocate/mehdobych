@@ -1,5 +1,5 @@
 import math
-"""Самопроверка расчётного ядра: python tests/check.py"""
+"""Самопроверка расчетного ядра: python tests/check.py"""
 import os
 import sys
 
@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from stand import engine as E  # noqa: E402
 
 # Готовые скважины до v0.22.7. Проверки ниже считают на этих наборах: на них сняты эталон 0.9.7 (ops_ref.json) и цифры сверок.
-# В v0.22.7 насосы в трёх примерах заменены (режим в рабочей зоне), текущие примеры проверяются отдельно: «Готовые скважины».
+# В v0.22.7 насосы в трех примерах заменены (режим в рабочей зоне), текущие примеры проверяются отдельно: «Готовые скважины».
 REF_PRESETS = [
     {'id': 'young', 'case': {'p_res': 250, 'pi': 1.0, 'fw': 10, 'rsb': 100, 'h_perf': 2000, 'd_tub': 62, 'p_wh': 20}},
     {'id': 'watered', 'case': {'p_res': 190, 'pi': 1.0, 'fw': 70, 'rsb': 100, 'h_perf': 2000, 'd_tub': 62, 'p_wh': 20,
@@ -72,7 +72,7 @@ for k in E.PVT_SETS:
     rp = E.calc_pvt(E.Case(pvt_corr=k))
     cu = rp['curves'][0]
     ok_sets = ok_sets and all(b >= a - 1e-6 for a, b in zip(cu['rs'], cu['rs'][1:])) and all(b <= a + 1e-9 for a, b in zip(cu['gas'], cu['gas'][1:]))
-check('кривые: газосодержание не убывает с давлением, доля свободного газа не растёт (оба набора корреляций)', ok_sets)
+check('кривые: газосодержание не убывает с давлением, доля свободного газа не растет (оба набора корреляций)', ok_sets)
 cg1, cg2 = E.Case(rsb=100, rp=250), E.Case(rsb=100, rp=60)
 check('газовый фактор больше газосодержания: Pнас не меняется, появляется свободный газ',
       abs(E.bubble_point(cg1) - E.bubble_point(E.Case(rsb=100))) < 1e-6 and E.fluid_summary(cg1)['rp_free'] == 150)
@@ -80,13 +80,13 @@ check('газовый фактор меньше газосодержания: п
       abs(E.bubble_point(cg2) - E.bubble_point(E.Case(rsb=60))) < 1e-6)
 rt = E.calc_pvt(E.Case(), temps=[80, 20, 50, 50, 300])
 pbs = [cu['pb'] for cu in rt['curves']]
-check('семейство кривых по температуре: список упорядочен, без повторов, в границах; Pнас растёт с температурой',
+check('семейство кривых по температуре: список упорядочен, без повторов, в границах; Pнас растет с температурой',
       [cu['t'] for cu in rt['curves']] == [20.0, 50.0, 80.0, 200.0] and pbs == sorted(pbs), 'Pнас: ' + ', '.join(f'{v:.0f}' for v in pbs))
 import math
 fm = E.make_feed(E.Case(pvt_corr=1), 10.0)
 fm.calc(50.0, 5.0)
 cold = E.calc_natural(E.Case(pvt_corr=1, t_wh=5.0), n=8, with_profile=False) if math.isfinite(fm.b_oil_m3m3) else None
-check('набор Маккейна на холодном устье (5 °C): свойства конечны, расчёт скважины завершается',
+check('набор Маккейна на холодном устье (5 °C): свойства конечны, расчет скважины завершается',
       cold is not None and cold['op'] is not None, '' if cold is None or cold['op'] is None else f"Qж = {cold['op']['q_liq']:.1f} м3/сут")
 rc = E.calc_pvt(E.Case(pvt_corr=1), temps=[0, 40, 80])
 check('набор Маккейна: кривые ниже 16 °C заменяются кривой при 16 °C', [cu['t'] for cu in rc['curves']] == [16.0, 40.0, 80.0] and rc['t_clamped'])
@@ -101,7 +101,7 @@ for pres, pb, pi, fw in itertools.product([60, 200, 350], [40, 180, 300], [0.1, 
     qs = np.linspace(0, E.ipr_q(0, pres, pb, pi, fw), 200)
     p = [E.ipr_pwf(q, pres, pb, pi, fw) for q in qs]
     bad += any(b > a + 1e-9 for a, b in zip(p, p[1:]))
-check('IPR монотонна при любой обводнённости', bad == 0)
+check('IPR монотонна при любой обводненности', bad == 0)
 
 print('Узел на насосе')
 c = E.Case(lift='esp', p_res=200, pi=2.0, fw=99.5, rp=1.0, rho_wat=1000.0, pump_id='1006', stages=200, freq=50, h_pump=1500)
@@ -114,10 +114,10 @@ for q in (40, 60, 80, 100):
 check('на воде перепад насоса равен паспортному напору', err < 1.0, f'макс. расхождение {err:.2f} атм')
 h40 = float(np.interp(64, E.pump_passport(E.Case(**{**c.to_dict(), 'freq': 40.0}))['q'], E.pump_passport(E.Case(**{**c.to_dict(), 'freq': 40.0}))['head']))
 h50 = float(np.interp(80, ps['q'], ps['head']))
-check('законы подобия: напор растёт как квадрат частоты', abs(h40 - h50 * 0.64) < 0.01 * h50, f'{h40:.0f} м при 40 Гц, {h50:.0f} м при 50 Гц')
+check('законы подобия: напор растет как квадрат частоты', abs(h40 - h50 * 0.64) < 0.01 * h50, f'{h40:.0f} м при 40 Гц, {h50:.0f} м при 50 Гц')
 
 print('ЭЦН на газожидкостной смеси (эталон: unifloc_vba, examples/ex072.ESP_dp.xlsm)')
-# ЭЦН5-80, 250 ступеней, 50 Гц; на приёме 100 атм и 30 °C; 30 м3/сут жидкости, вода 10%, газовый фактор 120
+# ЭЦН5-80, 250 ступеней, 50 Гц; на приеме 100 атм и 30 °C; 30 м3/сут жидкости, вода 10%, газовый фактор 120
 cx = E.Case.from_dict({'lift': 'esp', 'gamma_gas': 0.6, 'rho_oil': 860, 'rho_wat': 1100, 'rsb': 120, 'pb': 130, 'bob': 1.2, 'muob': 0.6,
                        't_res': 80, 'fw': 10, 'pump_id': '1006', 'stages': 250, 'freq': 50, 'gas_model': 1, 'gas_sbs': 0, 'b_sep': 0})
 ref = {'p_dis': 236.80936, 't_dis': 46.16375, 'head': 1672.39346, 'eff': 0.2786395, 'power_fluid_kw': 5.50803, 'power_kw': 19.76759}
@@ -129,17 +129,17 @@ rel = {k: abs(tr[k] / ref[k] - 1) for k in ('head', 'eff', 'power_fluid_kw', 'po
 check('напор, КПД и мощности совпадают с Excel', max(rel.values()) < 2e-4, 'макс. расхождение %.4f%%' % (max(rel.values()) * 100))
 check('давление на выкиде совпадает с Excel', abs(tr['p_dis'] - ref['p_dis']) < 0.02, '%.3f и %.3f атм' % (tr['p_dis'], ref['p_dis']))
 check('температура на выкиде близка к Excel', abs(tr['t_dis'] - ref['t_dis']) < 0.2, '%.2f и %.2f °C' % (tr['t_dis'], ref['t_dis']))
-check('доля газа на приёме совпадает с Excel', abs(tr['gas_int'] - 0.06675485) < 1e-6, '%.4f%%' % (tr['gas_int'] * 100))
+check('доля газа на приеме совпадает с Excel', abs(tr['gas_int'] - 0.06675485) < 1e-6, '%.4f%%' % (tr['gas_int'] * 100))
 st_ref = [0, 13.1579, 26.3158, 52.6316, 105.2632, 157.8947, 210.5263, 250]
 p_st_ref = [100, 106.94002, 114.11252, 128.49378, 157.32122, 186.20294, 215.11482, 236.80936]
 err = max(abs(float(np.interp(st, tr['nodes']['stage'], tr['nodes']['p'])) - pr) for st, pr in zip(st_ref, p_st_ref))
 check('давление по ступеням совпадает с Excel', err < 0.05, 'макс. расхождение %.3f атм' % err)
 bp = E.bench_point(cx, 30.0, 100.0, 30.0)
-check('стенд (счёт пачками ступеней) даёт то же', abs(bp['p_dis'] - ref['p_dis']) < 0.25, 'расхождение %.2f атм' % (bp['p_dis'] - ref['p_dis']))
+check('стенд (счет пачками ступеней) дает то же', abs(bp['p_dis'] - ref['p_dis']) < 0.25, 'расхождение %.2f атм' % (bp['p_dis'] - ref['p_dis']))
 pu2 = E._make_pump(cx, fx.clone())
 pu2.calc_ESP(100.0, 30.0)
 tr2 = E.pump_trace(E._make_pump(cx, fx.clone()), 100.0, 30.0)
-check('расчёт по ступеням в стенде повторяет ESPPump.calc_ESP из unfpy', abs(tr2['p_dis'] - pu2.p_dis_atma) < 1e-9 and abs(tr2['t_dis'] - pu2.t_dis_C) < 1e-9)
+check('расчет по ступеням в стенде повторяет ESPPump.calc_ESP из unfpy', abs(tr2['p_dis'] - pu2.p_dis_atma) < 1e-9 and abs(tr2['t_dis'] - pu2.t_dis_C) < 1e-9)
 
 print('Характеристика насоса и модели деградации по газу')
 worst = 0.0
@@ -156,7 +156,7 @@ check('без газа все модели дают множитель 1', all(a
 cb = E.Case.from_dict({**REF_PRESETS[1]['case'], 'lift': 'esp'})
 rb = E.calc_bench(cb)
 w = rb['cond']['well']
-check('стенд насоса в условиях скважины повторяет её рабочую точку', rb['cond']['linked'] and abs(rb['op']['dp'] - w['dp']) < 0.5,
+check('стенд насоса в условиях скважины повторяет ее рабочую точку', rb['cond']['linked'] and abs(rb['op']['dp'] - w['dp']) < 0.5,
       'перепад %.1f и %.1f атм' % (rb['op']['dp'], w['dp']))
 rb0 = E.calc_bench(E.Case.from_dict({**cb.to_dict(), 'b_sep': 100, 'b_pint': 60, 'b_q': 60}))
 check('весь газ в затруб: поправка на газ не нужна', abs(rb0['op']['dp'] - rb0['op']['dp_nogas']) < 0.01 and rb0['op']['gas_int'] < 1e-6)
@@ -164,7 +164,7 @@ by_model = {m: E.calc_bench(E.Case.from_dict({**cb.to_dict(), 'gas_model': m, 'b
 check('чем выше газовый предел насоса, тем меньше потеря перепада', by_model[1] < by_model[4] < by_model[2] <= by_model[0] + 1e-6,
       ', '.join('%d: %.0f' % (m, v) for m, v in by_model.items()))
 
-print('Сепарация на приёме (эталон: unifloc_vba, examples/ex070.MF_Separator.xlsm)')
+print('Сепарация на приеме (эталон: unifloc_vba, examples/ex070.MF_Separator.xlsm)')
 import json  # noqa: E402
 import math  # noqa: E402
 
@@ -175,12 +175,12 @@ X = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ex0
 S, P = X['separation'], X['pkv']
 
 
-def fs(q):  # лист Separation: на приёме 30 атм и 80 °C, корпус 100 мм
+def fs(q):  # лист Separation: на приеме 30 атм и 80 °C, корпус 100 мм
     return Feed(gamma_gas=0.9, gamma_oil=0.875, gamma_wat=1.0, rsb_m3m3=80, rp_m3m3=80, pb_atma=120, b_oilb_m3m3=1.2, mu_oilb_cP=1.0,
                 t_res_C=120, pvt_correlation=0, q_liq_sm3day=q, fw_fr=0.0)
 
 
-def fp(q):  # лист «Сепарация ПКВ»: на приёме 50 атм и 80 °C, корпус 102 мм, колонна 130 мм
+def fp(q):  # лист «Сепарация ПКВ»: на приеме 50 атм и 80 °C, корпус 102 мм, колонна 130 мм
     return Feed(gamma_gas=0.9, gamma_oil=0.875, gamma_wat=1.0, rsb_m3m3=80, rp_m3m3=120, pb_atma=120, b_oilb_m3m3=1.2, mu_oilb_cP=0.3,
                 t_res_C=80, pvt_correlation=0, q_liq_sm3day=q, fw_fr=0.1)
 
@@ -225,7 +225,7 @@ def ksimple(q, d_cas, vba=True):
 
 
 err = max(max(abs(ksimple(q, 130) - a), abs(ksimple(q, 104) - b)) for q, a, b in zip(S['q'], S['k_nat_130'], S['k_nat_104']))
-check('упрощённая модель Маркеса совпадает с Excel при натяжении как в VBA (две колонны, 52 точки)', err < 3e-5, 'макс. расхождение %.1e' % err)
+check('упрощенная модель Маркеса совпадает с Excel при натяжении как в VBA (две колонны, 52 точки)', err < 3e-5, 'макс. расхождение %.1e' % err)
 err_now = max(abs(ksimple(q, 130, False) - a) for q, a in zip(S['q'], S['k_nat_130']))
 print('       с натяжением unfpy (настоящее давление) расхождение с Excel до %.3f: это разница в натяжении, а не в модели' % err_now)
 err = max(abs(MQ.ksep_mech(nsep_vba(fp(q), 50.0, 80.0, 102, 130, 0.1))[0] - k) for q, k in zip(P['q'], P['k_mech']))
@@ -279,7 +279,7 @@ for r in VN:
         w, a = MQ.ksep_pkv(ns)[:2]
         e[4] = max(e[4], abs(w - v[j]), abs(a - v[j + 1]))
     ns.pkv_ratio = 0.0
-check('упрощённая модель Маркеса, режим потока и скорость всплытия совпадают с VBA (%d режимов)' % len(VN), e[0] < 2e-5 and e[1] < 1e-9, 'макс. расхождение %.0e' % e[0])
+check('упрощенная модель Маркеса, режим потока и скорость всплытия совпадают с VBA (%d режимов)' % len(VN), e[0] < 2e-5 and e[1] < 1e-9, 'макс. расхождение %.0e' % e[0])
 check('механистическая модель (порт) совпадает с VBA', e[3] < 2e-5 and e[2] < 1e-4, 'макс. расхождение %.0e' % e[3])
 check('модель ПКВ (порт) совпадает с VBA: работа и среднее за цикл, доля работы 0,2 и 0,5', e[4] < 2e-5, 'макс. расхождение %.0e' % e[4])
 
@@ -287,14 +287,14 @@ cs = E.Case.from_dict({**REF_PRESETS[1]['case'], 'lift': 'esp', 'gas_sep': 1})
 rs = E.calc_sep(cs)
 wop = E.calc(cs)['op']
 bal = rs['balance']
-check('вкладка «Сепарация» в условиях скважины повторяет её расчёт', all(abs(rs['op'][k] - wop[k]) < 2e-3 for k in ('k_nat', 'k_gs', 'k_tot', 'gas_pump')),
+check('вкладка «Сепарация» в условиях скважины повторяет ее расчет', all(abs(rs['op'][k] - wop[k]) < 2e-3 for k in ('k_nat', 'k_gs', 'k_tot', 'gas_pump')),
       'в затруб %.1f%%, в насос %.1f%% газа' % (rs['op']['k_tot'] * 100, rs['op']['gas_pump'] * 100))
 check('баланс газа сходится', abs(bal['ann_nat'] + bal['ann_gs'] + bal['pump'] - bal['free']) < 1e-6 and abs(bal['dissolved'] + bal['free'] - bal['total']) < 1e-6)
 big = [x['k'][-1] for x in sorted(rs['casings'], key=lambda x: x['d'])]
 check('чем шире колонна, тем выше естественная сепарация', all(a <= b + 1e-9 for a, b in zip(big, big[1:])))
 k0 = E.calc(E.Case.from_dict({**cs.to_dict(), 'nat_model': 0, 'gas_sep': 0}))['op']['k_nat']
 k1 = E.calc(E.Case.from_dict({**cs.to_dict(), 'nat_model': 1, 'gas_sep': 0}))['op']['k_nat']
-check('модель естественной сепарации переключается и в расчёте скважины', abs(k0 - k1) > 0.01, 'упрощённая %.2f, механистическая %.2f' % (k0, k1))
+check('модель естественной сепарации переключается и в расчете скважины', abs(k0 - k1) > 0.01, 'упрощенная %.2f, механистическая %.2f' % (k0, k1))
 check('газосепараторы 21-29 в стенд не выведены', E.Case.from_dict({'gas_sep': 24}).gas_sep == 0 and len(E.gas_sep_list()) == 21)
 rg = E.calc_sep(E.Case.from_dict({**cs.to_dict(), 'b_pint': 300.0}))
 check('свободного газа нет: сепарировать нечего', rg['balance']['free'] == 0 and rg['op']['gas_pump'] == 0)
@@ -310,7 +310,7 @@ mm.set_motor(1000, 32, 50, 0.85, 0.8, 0.02, 117, MT.LAMBDA, MT.ALPHA0, MT.XI0, M
 mm.h_mes_top_m = 3500
 err_i = err_u = err_e = 0.0
 for r in XM['rows']:
-    mm.calc_motor_mom_surf_Nm(r[5], 55, 1200)  # момент берём тот, что получился в Excel (там он подбирается с точностью 0,01)
+    mm.calc_motor_mom_surf_Nm(r[5], 55, 1200)  # момент берем тот, что получился в Excel (там он подбирается с точностью 0,01)
     d = mm.data
     err_i = max(err_i, abs(d.i_lin_a / r[1] - 1), abs(d.cosphi / r[2] - 1))
     err_u = max(err_u, abs(mm.cable.du_v / r[8] - 1), abs(d.u_lin_v / r[9] - 1))
@@ -337,7 +337,7 @@ check('цепочка мощностей (вал, двигатель, станц
 cm = E.Case.from_dict({**REF_PRESETS[1]['case'], 'lift': 'esp'})
 rm = MT.calc_motor(cm)
 om, bm = rm['op'], rm['op']['balance']
-check('автоподбор: двигатель из ряда, загрузка 50-80%, на зажимах расчётное напряжение',
+check('автоподбор: двигатель из ряда, загрузка 50-80%, на зажимах расчетное напряжение',
       rm['motor']['p_nom'] in MT.P_SERIES and 0.5 <= om['load'] <= 0.8 + 1e-6 and abs(om['u_dev']) < 1e-3, '%s, загрузка %.0f%%, ток %.1f А' % (rm['motor']['name'], om['load'] * 100, om['i']))
 check('баланс мощности сходится: потери плюс полезная равны мощности от сети',
       abs(bm['cs'] + bm['tr'] + bm['cable'] + bm['motor'] + bm['pump'] + bm['fluid'] - bm['total']) < 1e-6 and min(bm.values()) >= 0, 'от сети %.1f кВт, в жидкость %.1f кВт' % (bm['total'], bm['fluid']))
@@ -350,7 +350,7 @@ check('тоньше кабель: потери больше; двигатель 
       'кабель %.1f и %.1f кВт, cos φ %.2f и %.2f' % (om['p_cable_kw'], r2['op']['p_cable_kw'], om['cos'], r3['op']['cos']))
 w0 = E.calc(cm)['op']
 w1 = E.calc(E.Case.from_dict({**cm.to_dict(), 'motor_p': 90, 'motor_u': 2000, 'u_surf': 1500, 'cable_s': 35}))['op']
-check('параметры ПЭД и кабеля не меняют расчёт скважины', all(abs(w0[k] - w1[k]) < 1e-9 for k in ('q_liq', 'p_wf', 'p_int', 'p_dis')))
+check('параметры ПЭД и кабеля не меняют расчет скважины', all(abs(w0[k] - w1[k]) < 1e-9 for k in ('q_liq', 'p_wf', 'p_int', 'p_dis')))
 
 print('Затруб: динамический уровень (эталон для градиента: unifloc_vba, examples/ex055.MF_gradient_pressure.xlsm)')
 from stand import annulus as AN  # noqa: E402
@@ -376,38 +376,38 @@ check('труба вместо затруба как в VBA: колонна ми
       abs(AN.d_pipe(ca, 1) - (ca.d_cas - ca.d_tub - 10.0)) < 1e-9
       and abs(AN.area_cm2(AN.d_pipe(ca, 2)) - math.pi / 400.0 * (ca.d_cas ** 2 - (ca.d_tub + 10.0) ** 2)) < 1e-6,
       '%.0f и %.0f мм' % (AN.d_pipe(ca, 1), AN.d_pipe(ca, 2)))
-check('газ делает столб легче: уровень с барботажем выше, чем по мёртвой нефти; труба Unifloc даёт самый высокий',
+check('газ делает столб легче: уровень с барботажем выше, чем по мертвой нефти; труба Unifloc дает самый высокий',
       la[1]['h_dyn'] < la[2]['h_dyn'] < la[0]['h_dyn'] and la[1]['column']['rho_avg'] < la[2]['column']['rho_avg'] < ca.rho_oil,
       'уровень %.0f, %.0f и %.0f м; столб %.0f, %.0f и %.0f кг/м³' % (la[1]['h_dyn'], la[2]['h_dyn'], la[0]['h_dyn'],
                                                                     la[1]['column']['rho_avg'], la[2]['column']['rho_avg'], ca.rho_oil))
 back = [AN.p_int_by_level(ca, m, pta, [la[m]['h_dyn']])[0] for m in (0, 1, 2)]
-check('обратная задача: давление на приёме по найденному уровню возвращает исходное (три модели)',
+check('обратная задача: давление на приеме по найденному уровню возвращает исходное (три модели)',
       all(abs(b - wa['p_int']) < 0.6 for b in back), 'исходное %.1f, обратно %.1f, %.1f и %.1f атм' % (wa['p_int'], *back))
 hs_p = [AN.level(ca, 1, pta, wa['p_int'], p_cas=p)['h_dyn'] for p in (2, 10, 20, 30, 40)]
 lim = la[1]['p_limit']
 over = AN.level(ca, 1, pta, wa['p_int'], p_cas=lim + 3.0)
-check('затрубное давление отжимает уровень; выше предельного оно срезается, уровень на приёме (как в CWellESP)',
+check('затрубное давление отжимает уровень; выше предельного оно срезается, уровень на приеме (как в CWellESP)',
       all(a < b for a, b in zip(hs_p, hs_p[1:])) and over['state'] == 'blown' and abs(over['p_cas'] - lim) < 1e-6 and over['h_dyn'] == ca.h_pump,
       'уровень %s м, предельное %.1f атм' % (', '.join('%.0f' % v for v in hs_p), lim))
 under = AN.level(ca, 1, pta, wa['p_int'], p_cas=la[1]['p_limit'] - 0.5)
-check('чуть ниже предельного давления уровень ещё над приёмом, а не скачком', under['state'] == 'ok' and under['h_dyn'] > 0.9 * ca.h_pump,
+check('чуть ниже предельного давления уровень еще над приемом, а не скачком', under['state'] == 'ok' and under['h_dyn'] > 0.9 * ca.h_pump,
       '%.0f м при насосе на %.0f м' % (under['h_dyn'], ca.h_pump))
-cg = E.Case.from_dict({**ca.to_dict(), 'b_pint': E.bubble_point(ca) + 3.0, 'b_q': 60.0, 'h_pump': 2200.0, 'h_perf': 2300.0})  # на приёме выше давления насыщения
+cg = E.Case.from_dict({**ca.to_dict(), 'b_pint': E.bubble_point(ca) + 3.0, 'b_q': 60.0, 'h_pump': 2200.0, 'h_perf': 2300.0})  # на приеме выше давления насыщения
 rg = AN.calc_annulus(cg)
 check('без свободного газа барботажа нет: обе модели Unifloc дают один уровень, газа в столбе нет',
       rg['op']['q_gas'] < 1.0 and rg['models'][1]['state'] == 'ok' and abs(rg['models'][1]['h_dyn'] - rg['models'][2]['h_dyn']) < 5.0 and rg['models'][1]['void'] < 0.01,
       'газ в затруб %.1f м³/сут, уровни %.0f и %.0f м' % (rg['op']['q_gas'], rg['models'][1]['h_dyn'], rg['models'][2]['h_dyn']))
 ops = [E.calc(E.Case.from_dict({**ca.to_dict(), 'ann_model': m}))['op'] for m in (0, 1, 2)]
-check('модель затруба не меняет расчёт скважины: дебит и давления те же, меняется только уровень',
+check('модель затруба не меняет расчет скважины: дебит и давления те же, меняется только уровень',
       all(abs(ops[m][k] - ops[0][k]) < 1e-9 for m in (1, 2) for k in ('q_liq', 'p_wf', 'p_int', 'p_dis')) and ops[1]['h_dyn'] < ops[0]['h_dyn'],
       'уровень %.0f, %.0f и %.0f м' % (ops[0]['h_dyn'], ops[1]['h_dyn'], ops[2]['h_dyn']))
 ra = AN.calc_annulus(E.Case.from_dict({**ca.to_dict(), 'ann_model': 2}))
-check('вкладка «Затруб» и расчёт скважины дают один уровень; простая оценка на вкладке равна прежней',
+check('вкладка «Затруб» и расчет скважины дают один уровень; простая оценка на вкладке равна прежней',
       abs(ra['op']['h_dyn'] - ops[2]['h_dyn']) < 2.0 and abs(ra['models'][0]['h_dyn'] - ops[0]['h_dyn']) < 2.0,
       '%.0f и %.0f м' % (ra['op']['h_dyn'], ops[2]['h_dyn']))
 _ch = E.Case.from_dict({**ca.to_dict(), 'ann_model': 2, 't_model': 1})
 _rah, _oph = AN.calc_annulus(_ch), E.calc(_ch)['op']
-check('с расчётной температурой вкладка «Затруб» и расчёт скважины тоже сходятся по уровню (до 5 м)',
+check('с расчетной температурой вкладка «Затруб» и расчет скважины тоже сходятся по уровню (до 5 м)',
       abs(_rah['op']['h_dyn'] - _oph['h_dyn']) < 5.0, '%.0f и %.0f м' % (_rah['op']['h_dyn'], _oph['h_dyn']))
 
 print('Профили по стволу (вкладка «Графики»)')
@@ -443,7 +443,7 @@ _, _, pp4 = prof_of('young', 'natural', 4)
 _, _, pp0 = prof_of('young', 'natural', 0)
 check('Хагедорн-Браун режимы не различает (участков нет, есть пояснение); у Беггса-Брилла они есть',
       pp4['regimes'] == [] and any('не различает' in n['text'] for n in pp4['notes']) and len(pp0['regimes']) >= 1)
-check('режимы на схеме скважины: участки без разрывов, у трёх корреляций берутся из модели Ансари',
+check('режимы на схеме скважины: участки без разрывов, у трех корреляций берутся из модели Ансари',
       all(p['flow'] and p['flow'][0]['h0'] == 0.0 and abs(p['flow'][-1]['h1'] - cp1.h_perf) < 1e-6
           and all(abs(a['h1'] - b['h0']) < 1e-6 for a, b in zip(p['flow'], p['flow'][1:]))
           and all(g['code'] == 'liq' or g['code'].startswith('an') for g in p['flow']) for p in (pp0, pp1, pp4)),
@@ -462,7 +462,7 @@ check('ЭЦН: сразу над насосом давление выше дав
 check('режимы на схеме скважины с ЭЦН: сразу над насосом газа нет, граница участков проходит по насосу',
       any(abs(g['h1'] - cp2.h_pump) < 1e-6 and g['code'] == 'liq' for g in pp2['flow']) and any(abs(g['h0'] - cp2.h_pump) < 1e-6 for g in pp2['flow'])
       and abs(pp2['flow'][-1]['h1'] - cp2.h_perf) < 1e-6, ', '.join('%s %.0f–%.0f м' % (g['name'], g['h0'], g['h1']) for g in pp2['flow']))
-check('новые профили не меняют расчёт скважины: рабочая точка та же, что без профиля',
+check('новые профили не меняют расчет скважины: рабочая точка та же, что без профиля',
       abs(E.calc_esp(cp2, with_profile=False)['op']['q_liq'] - rp2['op']['q_liq']) < 1e-9)
 
 print('Карта режимов течения (вкладка «Графики»)')
@@ -481,7 +481,7 @@ def map_code(mp, vsg, vsl):
 
 check('карта и ствол согласованы: точка на устье лежит в области своего режима',
       map_code(mp1, tr1['vsg'][0], tr1['vsl'][0]) == tr1['name'][0] and abs(tr1['h'][0]) < 1e-9, tr1['name'][0])
-check('путь скважины: к устью газ расширяется, его скорость растёт; точек с другим режимом, чем фон, единицы',
+check('путь скважины: к устью газ расширяется, его скорость растет; точек с другим режимом, чем фон, единицы',
       all(a >= b - 1e-9 for a, b in zip(tr1['vsg'], tr1['vsg'][1:])) and tr1['other'] <= 3 and len(tr1['h']) > 20,
       'газ %.2f м/с на устье и %.2f м/с на забое, не совпало %d из %d' % (tr1['vsg'][0], tr1['vsg'][-1], tr1['other'], len(tr1['h'])))
 ix_mid = mp1['nx'] // 2
@@ -504,21 +504,21 @@ def kman(**kw):
 
 ck0, ko0 = kman()
 ck1, ko1 = kman(k_nat_man=ko0['k_nat'] * 100.0)
-check('задать вручную то же, что даёт модель: рабочая точка та же', abs(ko1['q_liq'] - ko0['q_liq']) < 0.3 and abs(ko1['gas_pump'] - ko0['gas_pump']) < 0.003,
+check('задать вручную то же, что дает модель: рабочая точка та же', abs(ko1['q_liq'] - ko0['q_liq']) < 0.3 and abs(ko1['gas_pump'] - ko0['gas_pump']) < 0.003,
       'Qж %.1f и %.1f м³/сут' % (ko0['q_liq'], ko1['q_liq']))
 ck2, ko2 = kman(k_nat_man=40, k_gs_man=50)
 check('общий коэффициент из двух ручных: Kест + (1 - Kест) x Kгс', abs(ko2['k_nat'] - 0.4) < 1e-9 and abs(ko2['k_gs'] - 0.5) < 1e-9 and abs(ko2['k_tot'] - 0.7) < 1e-9,
       'в затруб %.0f%%' % (ko2['k_tot'] * 100))
 ck3, ko3 = kman(k_nat_man=0)
 ck4, ko4 = kman(k_nat_man=80)
-check('больше газа в затруб: меньше газа в насосе и выше дебит; ноль: весь свободный газ идёт в насос',
+check('больше газа в затруб: меньше газа в насосе и выше дебит; ноль: весь свободный газ идет в насос',
       ko3['gas_pump'] > ko0['gas_pump'] > ko4['gas_pump'] and ko3['q_liq'] < ko0['q_liq'] < ko4['q_liq'] and ko3['k_tot'] == 0.0,
       'газ в насосе %.0f, %.0f и %.0f%%, Qж %.0f, %.0f и %.0f м³/сут' % (ko3['gas_pump'] * 100, ko0['gas_pump'] * 100, ko4['gas_pump'] * 100,
                                                                       ko3['q_liq'], ko0['q_liq'], ko4['q_liq']))
 ck5, ko5 = kman(gas_sep=1, k_gs_man=0)
 check('ручной ноль для газосепаратора выключает его, даже если тип выбран', abs(ko5['q_liq'] - ko0['q_liq']) < 0.3 and ko5['k_gs'] == 0.0)
 rs2 = E.calc_sep(ck2)
-check('вкладка «Сепарация» показывает ручные коэффициенты и рядом расчётные', abs(rs2['op']['k_tot'] - 0.7) < 1e-9 and rs2['op']['k_nat_user']
+check('вкладка «Сепарация» показывает ручные коэффициенты и рядом расчетные', abs(rs2['op']['k_tot'] - 0.7) < 1e-9 and rs2['op']['k_nat_user']
       and abs(rs2['cond']['k_nat_calc'] - rs2['op']['k_nat_calc'] * 100) < 1e-9 and 20 < rs2['cond']['k_nat_calc'] < 80,
       'задано 40%%, по модели %.0f%%' % rs2['cond']['k_nat_calc'])
 qg0 = AN.calc_annulus(ck0)['op']['q_gas']
@@ -557,7 +557,7 @@ check('дебит через штуцер, критический дебит и 
 cy = E.Case.from_dict({**REF_PRESETS[0]['case'], 'lift': 'natural', 't_model': 0})
 o0 = E.calc(cy)['op']
 o1 = E.calc(E.Case.from_dict({**cy.to_dict(), 'p_line': 37}))['op']
-check('без штуцера расчёт скважины прежний: линейное давление ни на что не влияет', abs(o0['q_liq'] - o1['q_liq']) < 1e-9 and abs(o0['p_wf'] - o1['p_wf']) < 1e-9)
+check('без штуцера расчет скважины прежний: линейное давление ни на что не влияет', abs(o0['q_liq'] - o1['q_liq']) < 1e-9 and abs(o0['p_wf'] - o1['p_wf']) < 1e-9)
 qd = {}
 for d in (4, 8, 12, 40):
     cc = E.Case.from_dict({**cy.to_dict(), 'choke_d': d, 'p_line': 10})
@@ -582,7 +582,7 @@ check('скважина с ЭЦН и штуцером: рабочая точка
       '' if re_['op'] is None else 'Qж = %.1f м³/сут, перед штуцером %.1f атм' % (re_['op']['q_liq'], re_['wellhead']['p_wh']))
 rc = E.calc_choke(c8)
 x8 = [x for x in rc['reg'] if x['d'] == 8.0][0]
-check('вкладка «Штуцер»: точка с графика узла совпадает с точным расчётом скважины', abs(x8['q'] / q8 - 1) < 0.02 and abs(rc['op']['q_liq'] - q8) < 1e-6,
+check('вкладка «Штуцер»: точка с графика узла совпадает с точным расчетом скважины', abs(x8['q'] / q8 - 1) < 0.02 and abs(rc['op']['q_liq'] - q8) < 1e-6,
       '%.1f и %.1f м³/сут' % (x8['q'], q8))
 
 print('Газ в насосе и затруб')
@@ -597,7 +597,7 @@ for p_int in (150, 60, 45, 40, 30):  # от почти без газа до ср
     fast = E._make_pump(cg, fg.clone())
     fast.calc_ESP(p_int, 65.0)
     err = max(err, abs(ref.p_dis_atma - fast.p_dis_atma))
-check('счёт пачками ступеней совпадает со счётом unfpy по одной ступени', err < 2.0, f'макс. расхождение {err:.2f} атм')
+check('счет пачками ступеней совпадает со счетом unfpy по одной ступени', err < 2.0, f'макс. расхождение {err:.2f} атм')
 cu = E.Case.from_dict({'lift': 'esp', 'p_res': 188, 'pi': 2.05, 'fw': 26, 'rp': 175, 'rho_oil': 895, 'h_perf': 1950,
                        'h_pump': 1700, 'stages': 420, 'pump_id': '756', 'd_cas': 124})
 ru = E.calc_esp(cu)
@@ -605,7 +605,7 @@ check('фонтанирующая скважина с запертым по га
       ru['op'] is not None and ru['op']['dp_pump'] < 0, '' if ru['op'] is None else f"Qж = {ru['op']['q_liq']:.1f}, перепад {ru['op']['dp_pump']:.0f} атм")
 an = E.annulus(E.Case(lift='esp', h_pump=1600, p_cas=10), 50.0)
 bal = an['p_level'] + 860 * E.G * (1600 - an['h_dyn']) / E.ATM
-check('динамический уровень: газ над уровнем плюс столб нефти дают давление на приёме', abs(bal - 50.0) < 0.1, f"уровень {an['h_dyn']:.0f} м")
+check('динамический уровень: газ над уровнем плюс столб нефти дают давление на приеме', abs(bal - 50.0) < 0.1, f"уровень {an['h_dyn']:.0f} м")
 
 print('Температура по стволу (эталон: класс CAmbientFormation из Unifloc VBA, выполнен в LibreOffice Basic)')
 import json  # noqa: E402
@@ -621,7 +621,7 @@ for (hh, tt, ww, cp, cj, dpdl, vv, dvdl, hp, hd, thr, rti, rto, rci, rco, rwb, t
     env.td, env.u_cas, env.u_liq, env.u_gas = float(a._td), float(a.Uto_cas_Jm2secC), float(a.Uto_tub_liqcas_Jm2secC), float(a.Uto_tub_gascas_Jm2secC)
     e_u = max(e_u, abs(env.u_cas / u1 - 1), abs(env.u_liq / u2 - 1), abs(env.u_gas / u3 - 1))
     e_d = max(e_d, abs(heat.dtdl(env, hh, tt, ww, cp, cj, dpdl, vv, dvdl, vba=True, cap=False) - d_ref) / max(abs(d_ref), 1e-6))
-check(f'коэффициенты теплопередачи трёх зон совпадают с VBA ({len(href)} случаев)', e_u < 1e-9, f'макс. расхождение {e_u:.1e}')
+check(f'коэффициенты теплопередачи трех зон совпадают с VBA ({len(href)} случаев)', e_u < 1e-9, f'макс. расхождение {e_u:.1e}')
 check('градиент температуры в записи VBA совпадает с VBA', e_d < 1e-9, f'макс. расхождение {e_d:.1e}')
 ops = json.load(open(os.path.join(_here, 'ops_ref.json')))
 bad = []
@@ -631,29 +631,29 @@ for pr in REF_PRESETS:
         want = ops[f"{pr['id']}|{lift}"]
         if (want is None) != (not o['ok']) or (want and (abs(o['q_liq'] - want[0]) > 1e-6 or abs(o['p_wf'] - want[1]) > 1e-6)):
             bad.append(f"{pr['id']} {lift}")
-check('по умолчанию температура расчётная (с v0.22.4); с линейной моделью и Беггсом-Бриллом рабочие точки готовых скважин те же, что в версии 0.9.7', E.Case().t_model == 1 and not bad, ', '.join(bad))
+check('по умолчанию температура расчетная (с v0.22.4); с линейной моделью и Беггсом-Бриллом рабочие точки готовых скважин те же, что в версии 0.9.7', E.Case().t_model == 1 and not bad, ', '.join(bad))
 check('по умолчанию корреляция потока Ансари: она механистическая и считает режимы для вертикальной трубы', E.Case().corr == 1)
 ch = E.Case(t_model=1)
 fw_ = E.make_feed(E.Case(fw=99.5, rp=1.0, rho_wat=1000.0), 100.0)
 fw_.calc(100.0, 50.0)
 bal = E.G / float(fw_.cmix_JkgC()) - float(fw_.cJT_Katm()) * float(fw_.rho_liq_rc_kgm3) * E.G / E.ATM
-check('жидкость без газа: слагаемые «подъём» и «расширение» сокращаются', abs(bal) < 0.03 * E.G / float(fw_.cmix_JkgC()), f'остаток {bal * 1000:.4f} °C на км')
+check('жидкость без газа: слагаемые «подъем» и «расширение» сокращаются', abs(bal) < 0.03 * E.G / float(fw_.cmix_JkgC()), f'остаток {bal * 1000:.4f} °C на км')
 cw = E.Case(fw=99.5, rp=1.0, rho_wat=1000.0, t_model=1, p_wh=5.0)
 f1 = E.make_feed(cw, 150.0)
 env = E.heat_env(cw)
 p_top, tt = E.pipe_up_heat(f1, cw.h_perf, cw.d_tub, 230.0, cw.t_res, cw.corr, env)
 f1.calc(100.0, 50.0)
 hs, ts = heat.ramey(env, 0.0, cw.h_perf, cw.t_res, E._mass_rate(f1), float(f1.cmix_JkgC()), n=41)
-check('вода: расчёт по трубе совпадает с формулой затухающей экспоненты', abs(tt.top - ts[0]) < 1.0, f'на устье {tt.top:.1f} и {ts[0]:.1f} °C')
+check('вода: расчет по трубе совпадает с формулой затухающей экспоненты', abs(tt.top - ts[0]) < 1.0, f'на устье {tt.top:.1f} и {ts[0]:.1f} °C')
 tq = [E.nat_heat(ch, q)['t_wh'] for q in (5.0, 20.0, 60.0, 120.0, 200.0)]
-check('температура на устье растёт с дебитом и лежит между породой и пластом', all(b > a for a, b in zip(tq, tq[1:])) and ch.t_amb <= tq[0] and tq[-1] < ch.t_res,
+check('температура на устье растет с дебитом и лежит между породой и пластом', all(b > a for a, b in zip(tq, tq[1:])) and ch.t_amb <= tq[0] and tq[-1] < ch.t_res,
       ', '.join(f'{v:.0f}' for v in tq) + ' °C')
 check('почти нулевой дебит: поток приходит на устье с температурой породы', abs(E.nat_heat(ch, 0.5)['t_wh'] - ch.t_amb) < 2.5, f"{E.nat_heat(ch, 0.5)['t_wh']:.1f} °C при породе {ch.t_amb:.0f}")
 td = [E.nat_heat(replace(ch, t_days=d), 100.0)['t_wh'] for d in (0.1, 1.0, 10.0, 100.0)]
 check('после запуска устье прогревается', all(b > a for a, b in zip(td, td[1:])), ', '.join(f'{v:.1f}' for v in td) + ' °C')
 nh = E.nat_heat(ch, 100.0)
 p_back, tt2 = E.pipe_up_heat(E.make_feed(ch, 100.0), ch.h_perf, ch.d_tub, nh['p_wf'], nh['t_wf'], ch.corr, E.heat_env(ch))
-check('расчёт сверху вниз и снизу вверх сходятся', abs(p_back - ch.p_wh) < 0.7 and abs(tt2.top - nh['t_wh']) < 0.5, f'устье {p_back:.2f} атм при заданных {ch.p_wh:.0f}, температура {tt2.top:.1f} и {nh["t_wh"]:.1f} °C')
+check('расчет сверху вниз и снизу вверх сходятся', abs(p_back - ch.p_wh) < 0.7 and abs(tt2.top - nh['t_wh']) < 0.5, f'устье {p_back:.2f} атм при заданных {ch.p_wh:.0f}, температура {tt2.top:.1f} и {nh["t_wh"]:.1f} °C')
 e_lo = heat.Env(10, 80, 2000, 62, 130, h_pump=1500, h_dyn=600)
 check('газ в затрубе изолирует НКТ лучше жидкости, поток по колонне остывает быстрее всего', e_lo.u_gas < e_lo.u_liq < e_lo.u_cas, f'{e_lo.u_gas:.2f} < {e_lo.u_liq:.2f} < {e_lo.u_cas:.2f}')
 good, info = True, []
@@ -671,7 +671,7 @@ for pr in E.PRESETS:
             g = g and abs(v - op['p_wf']) < 4.0 and (op['limit'] or abs(up['p_wh'] - cc.p_wh) < 0.5) and op['t_int'] < op['t_wf']
         good = good and g
         info.append(f"{op['t_wh']:.0f}")
-check('расчётная модель на всех готовых скважинах: точка на кривых, температура устья в разумных пределах', good, 'устье, °C: ' + ', '.join(info))
+check('расчетная модель на всех готовых скважинах: точка на кривых, температура устья в разумных пределах', good, 'устье, °C: ' + ', '.join(info))
 cj_c = E.Case(t_model=1)
 pbj, qj = E.bubble_point(cj_c), 100.0
 pwj = E.ipr_pwf(qj, cj_c.p_res, pbj, cj_c.pi, cj_c.fw)
@@ -681,16 +681,16 @@ tj = cj_c.t_res + (cj_c.p_res - pwj) * float(fj.cJT_Katm())
 check('температура на забое: формула класса пласта Unifloc (calc_t_fluid_C)', abs(E.t_inflow(cj_c, qj) - tj) < 1e-9, f'{tj:.1f} °C при депрессии {cj_c.p_res - pwj:.0f} атм')
 cwj = E.Case(fw=99.5, rp=1.0, rho_wat=1000.0, t_model=1, pi=1.0)
 dtw = E.t_inflow(cwj, 100.0) - cwj.t_res
-check('вода: на 100 атм депрессии нагрев около 2,4 °C (давление делить на плотность и теплоёмкость)', 2.0 < dtw < 3.0, f'{dtw:.2f} °C')
+check('вода: на 100 атм депрессии нагрев около 2,4 °C (давление делить на плотность и теплоемкость)', 2.0 < dtw < 3.0, f'{dtw:.2f} °C')
 check('без депрессии и в линейной модели температура на забое равна пластовой',
       abs(E.t_inflow(cj_c, 1e-6) - cj_c.t_res) < 0.01 and E.t_inflow(E.Case(t_model=0), 100.0) == E.Case().t_res and E.solve(E.Case(t_model=0))['ok'])
 rt0, rt1 = E.calc_temp(E.Case(lift='esp')), E.calc_temp(E.Case(lift='esp', t_model=1, choke_d=8.0))
 c0, c1 = E.calc(E.Case(lift='esp')), E.calc(E.Case(lift='esp', t_model=1, choke_d=8.0))
-check('вкладка «Температура»: выбранная модель даёт ту же рабочую точку, что и остальной стенд (без штуцера и со штуцером)',
+check('вкладка «Температура»: выбранная модель дает ту же рабочую точку, что и остальной стенд (без штуцера и со штуцером)',
       abs(rt0['op']['q'] - c0['op']['q_liq']) < 0.2 and abs(rt1['op']['q'] - c1['op']['q_liq']) < 0.2 and abs(rt1['op']['t_wh'] - c1['op']['t_wh']) < 0.2,
       f"{rt0['op']['q']:.2f} и {c0['op']['q_liq']:.2f}; {rt1['op']['q']:.2f} и {c1['op']['q_liq']:.2f} м3/сут")
 bc = E.bench_conditions(E.Case(lift='esp', t_model=1))
-check('анализ ЭЦН и сепарация берут температуру на приёме из расчёта', bc['well'] is not None and abs(bc['t_int'] - c_t) < 1e-6 if (c_t := E.solve_esp(E.Case(lift='esp', t_model=1))['t_int']) else False, f"{bc['t_int']:.1f} °C")
+check('анализ ЭЦН и сепарация берут температуру на приеме из расчета', bc['well'] is not None and abs(bc['t_int'] - c_t) < 1e-6 if (c_t := E.solve_esp(E.Case(lift='esp', t_model=1))['t_int']) else False, f"{bc['t_int']:.1f} °C")
 
 print('Модели температуры как в Unifloc VBA (TEMP_CALC_METHOD) и теплофизика CAmbientFormation')
 _rg = E.calc_temp(E.Case(t_model=2, t_amb=12.0))
@@ -702,7 +702,7 @@ _re = E.calc_temp(E.Case(lift='esp', t_model=2, t_amb=12.0))['variants'][1]
 _rge = E.calc_temp(E.Case(lift='esp', t_model=2, t_amb=12.0)); _mge = ' '.join(m['text'] for m in _rge['messages']); _vge = _rge['variants'][1]
 check('по геотерме с ЭЦН: пояснение и подпись карточки называют температуру на устье с нагревом в насосе, а не температуру породы',
       _vge['ok'] and _vge['t_wh'] > 12.5 and f'На устье {_vge["t_wh"]:.0f} °C при температуре породы у поверхности 12 °C' in _mge and 'на устье 12 °C' not in _mge
-      and 'на устье 12 °C' in ' '.join(m['text'] for m in _rg['messages']) and 'остыл до породы' not in _src_app_t and 'выше насоса + нагрев ${fmt(dTp(geo), 1)} °C' in _src_app_t,
+      and 'на устье 12 °C' in ' '.join(m['text'] for m in _rg['messages']) and 'остыл до породы' not in _src_app_t and "pumpOn ? 'порода + нагрев в насосе' : 'T потока = T породы'" in _src_app_t,
       f'на устье {_vge["t_wh"]:.1f} °C, нагрев в насосе {_vge["t_dis"] - _vge["t_int"]:.1f} °C')
 check('по геотерме с ЭЦН: выше насоса геотерма плюс нагрев в насосе', _re['ok'] and abs(_re['t_wh'] - (12.0 + _re['t_dis'] - E.Case(t_amb=12.0, t_model=2).t_at(E.Case().h_pump))) < 0.05,
       f"устье {_re['t_wh']:.1f} °C")
@@ -714,7 +714,7 @@ _env = E.heat_env(_c2, 1500.0, 600.0)
 _a = _env.amb
 _u_gas = 1 / (math.log(_a.rwb_m / _a.rco_m) / 0.7 + math.log(_a.rco_m / _a.rci_m) / 32 + 1 / _a.rto_m / 3.0 + math.log(_a.rto_m / _a.rti_m) / 32 + 1 / _a.rti_m / 200)
 _u_cas = 1 / (math.log(_a.rwb_m / _a.rco_m) / 0.7 + math.log(_a.rco_m / _a.rci_m) / 32 + 1 / _a.rci_m / 200)
-check('свои теплопроводности доходят до расчёта: U как в формулах CAmbientFormation',
+check('свои теплопроводности доходят до расчета: U как в формулах CAmbientFormation',
       abs(_env.u_gas - _u_gas) < 1e-9 and abs(_env.u_cas - _u_cas) < 1e-9 and _env.k_form == 1.5, f"U газ {_env.u_gas:.3f}, U колонна {_env.u_cas:.3f}")
 _t0 = E.calc_temp(E.Case(t_model=1))['op']['t_wh']
 _t1 = E.calc_temp(E.Case(t_model=1, h_gas=2.0))['op']['t_wh']
@@ -730,8 +730,13 @@ for pr in E.PRESETS:
     if (_oe is None or _oe['zone'] != 'ok' or any(m['level'] == 'bad' for m in _re['messages'])
             or _oe['gas_pump'] >= E.gas_limit_frac(E.Case.from_dict(pr['case']).gas_model) or (_rn and _oe['q_liq'] < _rn['q_liq'])):
         _bad_op.append(pr['id'])
-check('готовые скважины с ЭЦН: насос в рабочей зоне, газа на приёме меньше предела, дебит не ниже фонтанного (модели по умолчанию)',
+check('готовые скважины с ЭЦН: насос в рабочей зоне, газа на приеме меньше предела, дебит не ниже фонтанного (модели по умолчанию)',
       not _bad_op and len([p for p in E.PRESETS if 'pump_id' in p['case']]) == 4, ', '.join(_bad_op) or '4 примера')
+_pn = [p['name'] for p in E.PRESETS]; _idx = open(os.path.join(_here, '..', 'web', 'index.html'), encoding='utf-8').read()
+check('названия готовых скважин: без слова «скважина» (оно в подписи списка), не длиннее 26 знаков, разные; подсказки на вкладках называют примеры так же',
+      len(set(_pn)) == 5 and all(len(n) <= 26 and 'скважин' not in n.lower() for n in _pn) and [p['id'] for p in E.PRESETS] == ['young', 'watered', 'gassy', 'low', 'big'] and 'клиент' not in ' '.join(p['note'] for p in E.PRESETS)
+      and all(f'«{n}»' in _idx for n in _pn[:3]) and not any(o in _idx for o in ('Обводнилась и встала', 'Молодой фонтанирующей', 'Высокого газового фактора')),
+      ', '.join(_pn))
 for pr in E.PRESETS:
     for lift in ('natural', 'esp'):
         cc = E.Case.from_dict(dict(pr['case'], lift=lift, t_model=0))   # баланс ниже собран для линейной температуры
@@ -760,9 +765,9 @@ import os as _os, re as _re
 print('\nФлюид по пути потока')
 cp = E.Case.from_dict(dict(REF_PRESETS[1]['case'], lift='esp'))
 rp_ = E.calc_path(cp); ce = E.calc(cp); P = {x['id']: x for x in rp_['points']}
-check('точки пути совпадают с рабочей точкой стенда: дебит, давления на забое, приёме и выкиде',
+check('точки пути совпадают с рабочей точкой стенда: дебит, давления на забое, приеме и выкиде',
       abs(rp_['q'] - ce['op']['q_liq']) < 0.05 and abs(P['wf']['p'] - ce['op']['p_wf']) < 0.05 and abs(P['int']['p'] - ce['op']['p_int']) < 0.05
-      and abs(P['dis']['p'] - ce['op']['p_dis']) < 0.05 and abs(rp_['q'] - E.solve(cp)['q_liq']) < 1e-9, f"Q {rp_['q']:.1f} м3/сут, приём {P['int']['p']:.1f}, выкид {P['dis']['p']:.1f} атм")
+      and abs(P['dis']['p'] - ce['op']['p_dis']) < 0.05 and abs(rp_['q'] - E.solve(cp)['q_liq']) < 1e-9, f"Q {rp_['q']:.1f} м3/сут, прием {P['int']['p']:.1f}, выкид {P['dis']['p']:.1f} атм")
 check('после сепарации газовый фактор и давление насыщения потока ниже, доля газа на входе в насос та же, что на вкладке насоса',
       P['pin']['rp'] < P['int']['rp'] - 1 and P['pin']['pb'] < P['int']['pb'] - 1 and abs(P['pin']['gas'] - ce['op']['gas_pump']) < 1e-4
       and abs(P['dis']['rp'] - P['pin']['rp']) < 1e-9 and abs(P['wh']['rp'] - P['pin']['rp']) < 1e-9,
@@ -784,18 +789,18 @@ print('\nФлюид: кривые для состава после сепара�
 import json as _json
 _cq = E.Case.from_dict(dict(REF_PRESETS[1]['case'], lift='esp')); _pl = E.calc_pvt(_cq); _cm = E.calc_pvt(_cq, comp=True); _pp = {x['id']: x for x in E.calc_path(_cq)['points']}
 _d = lambda o: _json.dumps(o, sort_keys=True)
-check('переключатель выключен: ответ по флюиду тот же, что и раньше (в нём нет нового состава)', 'comp' not in _pl and 'orig' not in _pl)
+check('переключатель выключен: ответ по флюиду тот же, что и раньше (в нем нет нового состава)', 'comp' not in _pl and 'orig' not in _pl)
 check('пластовый флюид в режиме сравнения: те же кривые, что без переключателя', _d(_cm['orig']['curves']) == _d(_pl['curves']) and _d(_cm['summary']) == _d(_pl['summary'])
       and _d(_cm['orig']['res']) == _d(_pl['curves'][0]))
 _c = _cm['comp']; _s1 = _c['summary']
 check('состав после сепарации: газовый фактор тот же, что в строке «вход в насос» таблицы по пути потока',
       _c['on'] and abs(_c['rp1'] - _pp['pin']['rp']) < 1e-6 and abs(_c['p_int'] - _pp['int']['p']) < 0.05, f"{_c['rp1']:.1f} м3/м3 вместо {_c['rp0']:.0f}")
-check('после сепарации газа, давления насыщения и объёмного коэффициента меньше, вязкость при Pнас больше',
+check('после сепарации газа, давления насыщения и объемного коэффициента меньше, вязкость при Pнас больше',
       _c['rp1'] < _c['rp0'] and _c['pb1'] < _c['pb0'] and _s1['bob'] < _pl['summary']['bob'] and _s1['muob'] > _pl['summary']['muob'],
       f"Pнас {_c['pb1']:.0f} вместо {_c['pb0']:.0f} атм, Bob {_s1['bob']:.3f} вместо {_pl['summary']['bob']:.3f}")
 _k0, _k1 = _pl['curves'][0], _cm['curves'][0]
 _lo = [i for i, pv in enumerate(_k0['p']) if 1.0 < pv < 0.8 * _c['p_int']]; _hi = [i for i, pv in enumerate(_k0['p']) if pv > _c['pb1'] + 5]
-check('ниже давления на приёме растворённого газа столько же (ушёл только свободный), выше нового Pнас газосодержание не растёт',
+check('ниже давления на приеме растворенного газа столько же (ушел только свободный), выше нового Pнас газосодержание не растет',
       _lo and max(abs(_k1['rs'][i] - _k0['rs'][i]) for i in _lo) < 0.02 * _c['rp0'] and max(_k1['rs'][i] for i in _hi) - min(_k1['rs'][i] for i in _hi) < 1e-6
       and all(_k1['gas'][i] <= _k0['gas'][i] + 1e-9 for i in range(len(_k0['p']))), f"до {0.8 * _c['p_int']:.0f} атм расхождение {max(abs(_k1['rs'][i] - _k0['rs'][i]) for i in _lo):.2f} м3/м3")
 _cr = E.calc_pvt(_cq, temps=[20, 46.7, 73.3, 100], comp=True)
@@ -817,15 +822,15 @@ _keys |= set(_re.findall(r'--([a-z0-9-]+)', _src['app.js'] + _src['index.html'])
 _used = {v for f, t in _src.items() if f != 'palette.js' for v in _re.findall(r'var\(--([a-z0-9-]+)', t)}
 check('каждая переменная цвета из стилей есть в палитре', _used <= _keys, ', '.join(sorted(_used - _keys)) or f'{len(_used)} переменных')
 _pal = set(_re.findall(r'\bPAL\.([a-zA-Z0-9]+)', _src['app.js'] + _src['chart.js'])); _pk = set(_re.findall(r"\b([a-zA-Z0-9]+): ['\[]", _src['palette.js']))
-check('каждый цвет графиков (PAL.имя) есть в палитре', _pal <= _pk, ', '.join(sorted(_pal - _pk)) or f'{len(_pal)} имён')
+check('каждый цвет графиков (PAL.имя) есть в палитре', _pal <= _pk, ', '.join(sorted(_pal - _pk)) or f'{len(_pal)} имен')
 _fs = set(_re.findall(r'font-size: ([0-9.]+)px', _src['style.css']))
 check('размеров шрифта в стилях семь: 11, 12, 13, 14, 16, 20, 26', _fs == {'11', '12', '13', '14', '16', '20', '26'}, ', '.join(sorted(_fs, key=float)))
 check('пояснения справа по умолчанию показаны, их можно свернуть, шапка при этом не меняется',
       'notes: true,' in _src['app.js'] and 'body.no-notes .info > .card { display: none; }' in _src['style.css'] and 'notes' not in _src['index.html'].split('</header>')[0])
-check('левая панель параметров по умолчанию показана, её можно свернуть; «Скрыть» есть у каждой карточки пояснений',
+check('левая панель параметров по умолчанию показана, ее можно свернуть; «Скрыть» есть у каждой карточки пояснений',
       'side: true,' in _src['app.js'] and 'body.no-side .side > :not(.side-rail) { display: none !important; }' in _src['style.css']
       and 'id="side-rail"' in _src['index.html'] and "for (const cd of $$(':scope > .card', info))" in _src['app.js'])
-check('светлая тема: выбранное подсвечено цветом выделения из палитры, тёмной заливки нет; подпись плитки переносится, а не обрезается',
+check('светлая тема: выбранное подсвечено цветом выделения из палитры, темной заливки нет; подпись плитки переносится, а не обрезается',
       "accent: '#" in _src['palette.js'] and 'background: var(--ink)' not in _src['style.css'] and '.tabs button.on { background: var(--accent-soft)' in _src['style.css']
       and '.kpi .k-delta { font-size: 11px; font-variant-numeric: tabular-nums; min-height: 14px;' in _src['style.css'])
 _nav = _re.findall(r'<button data-tab="(\w+)"', _src['index.html'].split('</nav>')[0])
@@ -844,7 +849,7 @@ _tile = {k: (a, b) for k, a, b in _re.findall(r"(\w+): \['([^']*)', '([^']*)'\]"
 _its = [it for m in _shows if m and m.group(1).startswith('[') for it in _re.findall(r"'([^']+)'", m.group(1))]
 _nums = [it.lstrip('+-') for it in _its if not it.startswith('sel:')]
 _auto_tile = set(_re.findall(r"^  (\w+): \{ eff: [^\n]*tile: '", _src['app.js'], _re.M)); _sel_keys = set(_re.findall(r"^  (\w+): \{ label: '", _src['app.js'], _re.M))
-check('плитки групп: у каждой группы своя подпись, у числа есть подпись или единица, параметр «авто» показан словом, а не нулём; блок назван «Группы параметров»',
+check('плитки групп: у каждой группы своя подпись, у числа есть подпись или единица, параметр «авто» показан словом, а не нулем; блок назван «Группы параметров»',
       len(_grp) > 20 and all(_shows) and all(k in _tile and (_tile[k][0] or _tile[k][1]) for k in _nums)
       and all(_tile[it[1:]][1] for it in _its if it[0] == '-') and all(it[1:] in _auto_tile for it in _its if it[0] == '+')
       and all(it[4:] in _sel_keys for it in _its if it.startswith('sel:')) and 'state.auto' not in _src['app.js']
@@ -863,12 +868,12 @@ _c16 = E.Case(gamma_gas=_f['gamma_gas'], rho_oil=_f['gamma_oil'] * 1000, rho_wat
               bob=_f['bob_m3m3'], muob=_f['muob_cP'], t_res=_f['t_res_C'], fw=_f['fw_perc'], pvt_corr=_f['PVT_corr_set'])
 _f0 = E.make_feed(_c16, _f['q_liq_sm3day'])
 _KEYS = (('rsb_m3m3', 'rsb_m3m3'), ('pb_atma', 'pb_atma'), ('bob_m3m3', 'b_oilb_m3m3'), ('muob_cP', 'mu_oilb_cP'), ('rp_m3m3', 'rp_m3m3'))
-for _sol, _name in ((0.0, 'газ обратно не растворяется'), (1.0, 'газ растворяется обратно, как в расчёте насоса')):
+for _sol, _name in ((0.0, 'газ обратно не растворяется'), (1.0, 'газ растворяется обратно, как в расчете насоса')):
     _g = _fmas(_f0, X16['p_atma'], X16['t_C'], X16['k_sep'], _sol)
     _r = X16['after_sol%d' % int(_sol)]
     _e = max(abs(float(getattr(_g, b)) - _r[a]) for a, b in _KEYS)
     check(f'новый поток ({_name}): газосодержание, Pнас, Bob, вязкость и газовый фактор совпадают с Excel до округления книги',
-          _e < 6e-4, f'макс. расхождение {_e:.4f} при трёх знаках в книге')
+          _e < 6e-4, f'макс. расхождение {_e:.4f} при трех знаках в книге')
 
 
 def _curve_err(feed, rows):
@@ -881,8 +886,8 @@ def _curve_err(feed, rows):
 
 
 _e0 = _curve_err(_f0, X16['curve_before']); _e1 = _curve_err(_fmas(_f0, X16['p_atma'], X16['t_C'], X16['k_sep'], 0.0), X16['curve_after_sol0'])
-check('кривые газосодержания, объёмного коэффициента и вязкости нефти: до сепарации совпадают с Excel (16 давлений)', _e0 < 1e-4, f'макс. расхождение {_e0 * 100:.4f}%')
-check('те же кривые для состава после сепарации совпадают с Excel (16 давлений; в книге новый поток округлён до трёх знаков)', _e1 < 5e-4, f'макс. расхождение {_e1 * 100:.4f}%')
+check('кривые газосодержания, объемного коэффициента и вязкости нефти: до сепарации совпадают с Excel (16 давлений)', _e0 < 1e-4, f'макс. расхождение {_e0 * 100:.4f}%')
+check('те же кривые для состава после сепарации совпадают с Excel (16 давлений; в книге новый поток округлен до трех знаков)', _e1 < 5e-4, f'макс. расхождение {_e1 * 100:.4f}%')
 _s16 = E._feed_summary(_c16, _fmas(_f0, X16['p_atma'], X16['t_C'], X16['k_sep'], 1.0)); _r1 = X16['after_sol1']
 check('плитки вкладки «Флюид» для нового состава показывают те же Pнас и газосодержание, что Excel',
       abs(_s16['pb'] - _r1['pb_atma']) < 0.01 and abs(_s16['rsb_eff'] - _r1['rsb_m3m3']) < 1e-3, f"Pнас {_s16['pb']:.3f} против {_r1['pb_atma']}, газосодержание {_s16['rsb_eff']:.3f} против {_r1['rsb_m3m3']}")
@@ -898,7 +903,7 @@ for _r in X15['rows']:
     _g = _f15.clone(); _g.calc(float(_r['p_atma']), float(_r['t_C'])); _cj = float(_g.cJT_Katm())
     _ej = max(_ej, abs(_cj - _r['cJT_Katm']) / abs(_r['cJT_Katm'])); _ec = max(_ec, abs(float(_g.cmix_JkgC()) - _r['cmix_JkgC']) / _r['cmix_JkgC'])
     _sign = _sign and (_cj > 0) == (_r['cJT_Katm'] > 0)
-check('коэффициент Джоуля-Томсона смеси совпадает с Excel на 20 давлениях от 1 до 340 атм (от 99% газа до 16%)', _ej < 2e-3, f'макс. расхождение {_ej * 100:.2f}%, по теплоёмкости смеси {_ec * 100:.2f}%')
+check('коэффициент Джоуля-Томсона смеси совпадает с Excel на 20 давлениях от 1 до 340 атм (от 99% газа до 16%)', _ej < 2e-3, f'макс. расхождение {_ej * 100:.2f}%, по теплоемкости смеси {_ec * 100:.2f}%')
 check('знак тот же, что в Excel: при большой доле газа поток охлаждается, при малой греется (смена между 100 и 120 атм)', _sign and X15['rows'][7]['cJT_Katm'] < 0 < X15['rows'][8]['cJT_Katm'])
 _ct = E.Case(t_model=1, p_res=250, pi=1.0, fw=30)
 _q = 60.0; _pb = E.bubble_point(_ct); _pw = E.ipr_pwf(_q, _ct.p_res, _pb, _ct.pi, _ct.fw); _g = E.make_feed(_ct, _q); _g.calc(_pw, _ct.t_res)
@@ -937,23 +942,77 @@ _reqs = [{'path': '/api/calc', 'body': {'case': dict(_pc, lift='esp')}}, {'path'
 _run = _sp.run([sys.executable, _os.path.join(_root, 'tests', 'site_emul.py'), _site], input='\n'.join(_json.dumps(r) for r in _reqs), capture_output=True, text=True, timeout=240)
 _got = [_json.loads(l) for l in _run.stdout.splitlines()]
 _ref = [_json.loads(_api.call_json(r['path'], _json.dumps(r['body']))) for r in _reqs]
-check('ядро из site/stand.zip без numba, click и сервера (условия как в браузере) даёт те же ответы, что локальная версия',
+check('ядро из site/stand.zip без numba, click и сервера (условия как в браузере) дает те же ответы, что локальная версия',
       len(_got) == len(_reqs) and all(g['ok'] for g in _got[:3]) and all(_close(a['data'], b['data']) for a, b in zip(_ref[:3], _got[:3])), _run.stderr[-200:] if _run.stderr else f'{len(_got) - 1} запроса')
 _loc = open(_os.path.join(_root, 'browser', 'local.js'), encoding='utf-8').read()
-check('в браузере расчёт идёт в фоновых потоках (Web Worker), их один или два; в очереди к ним только последний запрос каждого вида',
+check('в браузере расчет идет в фоновых потоках (Web Worker), их один или два; в очереди к ним только последний запрос каждого вида',
       'new Worker(' in _loc and 'workers: () => live().length' in _loc and 'e.superseded = true' in _loc and '?workers=1' in _loc and "if (WANT > 1) setTimeout(() => spawn(false)" in _loc)
 _app = open(_os.path.join(_root, 'web', 'app.js'), encoding='utf-8').read()
-check('медленный расчёт: ползунок пересчитывает стенд, когда его отпустили; устаревший ответ не рисуется, старый не перекрывает новый',
+check('медленный расчет: ползунок пересчитывает стенд, когда его отпустили; устаревший ответ не рисуется, старый не перекрывает новый',
       "rng.addEventListener('change', () => { if (held) release(); });" in _app and _app.count('if (outdated()) return;') == 3
       and 'if (my < (shown[lift] || 0)) return;' in _app and 'const SLOW_MS = 400;' in _app and 'body.calc .tab-page .charts' in open(_os.path.join(_root, 'web', 'style.css'), encoding='utf-8').read())
 _q = {'case': dict(REF_PRESETS[0]['case'], lift='natural', p_wh=21)}
 _api._cache.clear()
 _t1 = _api.api_timed('/api/calc', _q); _t2 = _api.api_timed('/api/calc', _q)
 _cj = _json.loads(_api.call_json('/api/calc', _json.dumps(_q)))
-check('сервер и версия для браузера сообщают, сколько шёл расчёт и был ли ответ из кэша; сам ответ тот же',
+check('сервер и версия для браузера сообщают, сколько шел расчет и был ли ответ из кэша; сам ответ тот же',
       not _t1[1] and _t2[1] and _t1[0] is _t2[0] and _t1[2] > 0 and _cj['cached'] is True and _cj['ok'] and _close(_cj['data'], _t1[0]),
-      f'расчёт {_t1[2]:.0f} мс, из кэша {_t2[2]:.1f} мс')
+      f'расчет {_t1[2]:.0f} мс, из кэша {_t2[2]:.1f} мс')
 check('неизвестный метод в версии для браузера: понятная ошибка, а не падение', len(_got) == 4 and _got[3] == {'ok': False, 'error': 'нет такого метода'})
 
-print('\nВСЁ В ПОРЯДКЕ' if ok else '\nЕСТЬ ОШИБКИ')
+# ---- v0.22.8: десятичный разделитель, вкладка «Температура», плитки ----
+import re as _re8
+_w8 = {f: open(_os.path.join(_root, 'web', f), encoding='utf-8').read() for f in ('app.js', 'chart.js', 'index.html', 'style.css')}
+
+
+def _strs(o):
+    if isinstance(o, str):
+        yield o
+    elif isinstance(o, dict):
+        for v in o.values():
+            yield from _strs(v)
+    elif isinstance(o, (list, tuple)):
+        for v in o:
+            yield from _strs(v)
+
+
+_bad8 = []
+for _pid, _lift in (('young', 'natural'), ('watered', 'esp'), ('gassy', 'esp')):
+    _c8 = dict(next(p for p in E.PRESETS if p['id'] == _pid)['case'], lift=_lift)
+    for _path in ('/api/calc', '/api/temp', '/api/pvt', '/api/choke') + (('/api/bench', '/api/motor', '/api/ann', '/api/sep') if _lift == 'esp' else ()):
+        _j8 = _json.loads(_api.call_json(_path, _json.dumps({'case': _c8})))
+        _bad8 += [f'{_pid}{_path}: {t[:60]}' for t in _strs(_j8.get('data')) if _re8.search(r'\d,\d', t)]
+_bad8 += [f'meta: {t[:60]}' for t in _strs(_json.loads(_api.call_json('/api/meta', '{}')).get('data')) if _re8.search(r'\d,\d', t)]
+check('десятичный разделитель один, точка: в сообщениях и подписях расчета нет чисел с запятой',
+      E.DEC == '.' and E._ru(0.5) == '0.5' and not _bad8, '; '.join(_bad8[:3]) if _bad8 else 'три скважины, все вкладки')
+_html8 = _re8.sub(r'<script.*?</script>|<style.*?</style>', '', _w8['index.html'], flags=_re8.S)
+check('в интерфейсе тот же разделитель: числа форматирует одна функция, поля ввода текстовые и понимают и точку, и запятую',
+      "const DEC = '.';" in _w8['chart.js'] and 'toLocaleString' not in _w8['app.js'] and _w8['chart.js'].count('toLocaleString') == 1
+      and 'type="number"' not in _w8['app.js'] + _w8['index.html'] and 'type=number' not in _w8['app.js'] + _w8['style.css']
+      and ".replace(',', '.')" in _w8['app.js'] and 'inputmode="decimal"' in _w8['app.js'] and not _re8.search(r'\d,\d', _html8))
+check('вкладка «Температура»: на графиках порода и выбранная модель, остальные по переключателю; карточки рассчитаны на окно 1905 x 870',
+      'tempAll: false,' in _w8['app.js'] and 'shown = o => o.ok && (all || o.model === r.model)' in _w8['app.js'] and 'if (shown(o)) s.push(' in _w8['app.js']
+      and 'if (shown(lin)) hl2.push(' in _w8['app.js'] and 'id="temp-lines"' in _w8['index.html'] and "'name val' 'sub q' 'track track'" in _w8['style.css']
+      and "page.id === 'page-temp'" in _w8['app.js'] and ') ? 690' not in _w8['app.js'])
+check('плитки групп: ширина подписи меряется дробно, плитка главной группы вкладки занимает всю ширину',
+      'function tileOver(sm)' in _w8['app.js'] and 'while (n > 1 && tileOver(sm))' in _w8['app.js'] and "b.classList.toggle('wide'," in _w8['app.js']
+      and '.side-nav button.wide { grid-column: 1 / -1; }' in _w8['style.css'] and '.side-nav button:last-child' not in _w8['style.css'])
+_rl8 = E.calc_temp(E.Case(lift='esp', t_model=0)); _vl8 = _rl8['variants'][0]; _ml8 = ' '.join(m['text'] for m in _rl8['messages'])
+_rh8 = E.calc_temp(E.Case(lift='esp', t_model=1)); _mh8 = ' '.join(m['text'] for m in _rh8['messages'])
+check('линейная модель с ЭЦН: пояснения называют температуру на устье с нагревом в насосе; U и температуропроводность породы перенесены в пояснение модели',
+      _vl8['ok'] and _vl8['t_wh'] > E.Case().t_wh + 0.5 and f'поэтому на устье {_vl8["t_wh"]:.0f} °C' in _ml8
+      and f'С линейной моделью ({_rh8["variants"][0]["t_wh"]:.0f} °C на устье)' in _mh8 and 'Коэффициенты теплопередачи U: ниже насоса' in _mh8 and 'температуропроводность породы' in _mh8,
+      f'на устье {_vl8["t_wh"]:.1f} °C при заданных {E.Case().t_wh:.0f}')
+
+_yo8 = []
+for _d8, _ds8, _fs8 in _os.walk(_root):
+    _ds8[:] = [d for d in _ds8 if d not in ('vendor', '__pycache__', '.git', '.github')]
+    for _f8 in _fs8:
+        if _f8.rsplit('.', 1)[-1] in ('py', 'js', 'html', 'css', 'md', 'json', 'txt', 'sh', 'bat'):
+            _t8 = open(_os.path.join(_d8, _f8), encoding='utf-8', errors='ignore').read()
+            if '\u0451' in _t8 or '\u0401' in _t8:
+                _yo8.append(_os.path.relpath(_os.path.join(_d8, _f8), _root))
+check('тексты проекта пишутся через «е»: буквы «е с двумя точками» нет нигде, кроме копии unfpy', not _yo8, ', '.join(_yo8[:5]))
+
+print('\nВСЕ В ПОРЯДКЕ' if ok else '\nЕСТЬ ОШИБКИ')
 sys.exit(0 if ok else 1)

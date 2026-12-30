@@ -1,6 +1,6 @@
 """Штуцер: перенос класса Cchoke из Unifloc VBA 7.61 (модель Перкинса) на поток unfpy.
 
-Версия из unfpy (choke/choke.py) с тетрадкой ex040.MF_choke.xlsm не сходится, поэтому расчёт перенесён из VBA построчно.
+Версия из unfpy (choke/choke.py) с тетрадкой ex040.MF_choke.xlsm не сходится, поэтому расчет перенесен из VBA построчно.
 Сохранены и особенности исходника: поиск критического отношения давлений методом Ньютона по производной расхода
 и сдвиг найденного отношения на 0,05.
 """
@@ -14,7 +14,7 @@ P_MAX = 450.0         # атм: выше давление до штуцера н
 
 
 def polytropic(f) -> float:
-    """Показатель политропы смеси, как CPVT.polytropic_exponent: теплоёмкости фаз, взвешенные по массовым долям.
+    """Показатель политропы смеси, как CPVT.polytropic_exponent: теплоемкости фаз, взвешенные по массовым долям.
     В unfpy (Feed.polytropic_exponent) формула другая, и с Excel штуцер на ней не сходится."""
     fg, fo, fw = f.fm_gas_fr, f.fm_oil_fr, f.fm_wat_fr
     cg, co, cw = f.cv_gas_JkgC, f.cv_oil_JkgC, f.cv_wat_JkgC
@@ -32,7 +32,7 @@ class Choke:
         self.a_c = math.pi * self.d_choke_m ** 2 / 4.0
         self.a_r = self.a_c / (math.pi * self.d_up_m ** 2 / 4.0)
         self.p_crit_atma = 0.0      # давление в горловине при критическом истечении
-        self.p_ratio_crit = 0.0     # критическое отношение P после / P до (с учётом восстановления давления за штуцером)
+        self.p_ratio_crit = 0.0     # критическое отношение P после / P до (с учетом восстановления давления за штуцером)
         self.q_liq_max = 0.0        # дебит при критическом истечении для данного давления до штуцера
         self.sonic_vel_msec = 0.0
         self.t_throat_C = 0.0
@@ -59,7 +59,7 @@ class Choke:
             - delta * (1.0 - (self.a_r * gamma / delta) ** 2) * (lam * (1.0 - 1.0 / n) * p_r ** (-1.0 / n) + alpha)
         return wi, deriv, p_r
 
-    # wi_calc : температура в горловине по политропе, средняя температура, расход; при p_r_inc > 0 ещё и шаг Ньютона
+    # wi_calc : температура в горловине по политропе, средняя температура, расход; при p_r_inc > 0 еще и шаг Ньютона
     def _wi_calc(self, p_r: float, p_u: float, t_u: float, p_r_inc: float = -1.0):
         f = self.fluid
         f.calc(p_u, t_u)
@@ -69,7 +69,7 @@ class Choke:
         wi, deriv, p_r = self._wi(p_r, p_u, t_av)
         d_pr = 0.0
         if p_r_inc > 0:
-            p_r = p_r + p_r_inc                       # в VBA аргумент передаётся по ссылке: приращение остаётся у вызывающего
+            p_r = p_r + p_r_inc                       # в VBA аргумент передается по ссылке: приращение остается у вызывающего
             _, deriv2, p_r = self._wi(p_r, p_u, t_av)
             d2 = (deriv2 - deriv) / p_r_inc
             d_pr = -deriv / d2 if d2 != 0 else 0.0

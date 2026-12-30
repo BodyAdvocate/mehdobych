@@ -82,7 +82,7 @@ def parse_dir(d):
     pos = 0; mods = []; cur = None; codepage = 1251
     while pos + 6 <= len(d):
         rid, size = struct.unpack_from('<HI', d, pos); pos += 6
-        if rid == 0x0009: size = 6           # PROJECTVERSION: поле размера врёт
+        if rid == 0x0009: size = 6           # PROJECTVERSION: поле размера врет
         body = d[pos:pos + size]; pos += size
         if rid == 0x0003: codepage = struct.unpack('<H', body)[0]
         elif rid == 0x0019: cur = dict(name=body.decode('cp%d' % codepage, 'replace')); mods.append(cur)

@@ -7,7 +7,7 @@ _VENDOR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if os.environ.get('MEHSTEND_USE_INSTALLED_UNFPY') != '1' and os.path.isdir(os.path.join(_VENDOR, 'unfpy')):
     sys.path.insert(0, _VENDOR)
 
-# unfpy/__init__.py спрашивает версию установленного пакета; для вложенной копии её нет
+# unfpy/__init__.py спрашивает версию установленного пакета; для вложенной копии ее нет
 _orig_version = _md.version
 
 
