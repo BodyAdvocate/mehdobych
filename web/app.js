@@ -1623,12 +1623,14 @@ function renderTemp() {
     markers: hot.ok ? [{ x: hot.q, y: hot.t_wh, color: TCALC, pulse: r.model === 1, label: `${fmt(hot.q, 1)} м³/сут: ${fmt(hot.t_wh)} °C` }] : [] });
 
   /* 3. модели рядом */
-  const sub = ['на устье задано число, до пласта прямая', 'поток отдаёт тепло породе, устье зависит от дебита', 'поток остыл до породы: предел малого дебита'];
+  const dTp = o => (esp && o.ok && o.t_dis != null && o.t_int != null ? o.t_dis - o.t_int : null);   // нагрев в насосе: в линейной модели и по геотерме он прибавлен к температуре выше насоса
+  const sub = ['на устье задано число, до пласта прямая', 'поток отдаёт тепло породе, устье зависит от дебита',
+    dTp(geo) != null ? `температура породы, выше насоса + нагрев ${fmt(dTp(geo), 1)} °C` : 'поток при температуре породы: предел при Q → 0'];
   $('#temp-models').innerHTML = `<div class="cab">${[lin, geo, hot].map(o => `<button type="button" class="cab-row tmp${o.model === r.model ? ' on' : ''}" data-m="${o.model}" title="Считать температуру по этой модели">
       <span class="cab-name">${names[o.model][0].toUpperCase() + names[o.model].slice(1)}<small>${sub[o.model]}</small></span>
       <span class="cab-val"><b>${o.ok ? fmt(o.t_wh) + ' °C на устье' : 'рабочей точки нет'}</b><small>${o.ok ? `${fmt(o.q, 1)} м³/сут, Pзаб ${fmt(o.p_wf)} атм` : ''}</small></span>
       <span class="cab-track"><i style="width:${o.ok ? Math.max(2, Math.min(100, o.t_wh / c.t_res * 100)) : 0}%;background:${col[o.model]}"></i></span></button>`).join('')}</div>
-    <div class="bal-note">Полоса: температура на устье в долях пластовой. Щелчок выбирает модель для всего стенда.${r.heat ? ` Расчётная: U ниже насоса ${fmt(r.heat.u_cas, 1)}, НКТ в жидкости ${fmt(r.heat.u_liq, 1)}, в газе ${fmt(r.heat.u_gas, 2)} Вт/м²/°C; температуропроводность породы ${fmt(r.heat.a_form * 1e6, 2)}·10⁻⁶ м²/с.` : ''}</div>`;
+    <div class="bal-note">Полоса: температура на устье в долях пластовой. Щелчок выбирает модель для всего стенда.${esp ? ' С насосом в линейной модели и по геотерме температура выше насоса больше заданной на нагрев в насосе.' : ''}${r.heat ? ` Расчётная: U ниже насоса ${fmt(r.heat.u_cas, 1)}, НКТ в жидкости ${fmt(r.heat.u_liq, 1)}, в газе ${fmt(r.heat.u_gas, 2)} Вт/м²/°C; температуропроводность породы ${fmt(r.heat.a_form * 1e6, 2)}·10⁻⁶ м²/с.` : ''}</div>`;
   for (const e of $$('#temp-models .cab-row')) e.addEventListener('click', () => setParam('t_model', Number(e.dataset.m)));
 
   /* 4. прогрев после запуска */

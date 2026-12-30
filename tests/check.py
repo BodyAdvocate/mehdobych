@@ -6,6 +6,20 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from stand import engine as E  # noqa: E402
 
+# Готовые скважины до v0.22.7. Проверки ниже считают на этих наборах: на них сняты эталон 0.9.7 (ops_ref.json) и цифры сверок.
+# В v0.22.7 насосы в трёх примерах заменены (режим в рабочей зоне), текущие примеры проверяются отдельно: «Готовые скважины».
+REF_PRESETS = [
+    {'id': 'young', 'case': {'p_res': 250, 'pi': 1.0, 'fw': 10, 'rsb': 100, 'h_perf': 2000, 'd_tub': 62, 'p_wh': 20}},
+    {'id': 'watered', 'case': {'p_res': 190, 'pi': 1.0, 'fw': 70, 'rsb': 100, 'h_perf': 2000, 'd_tub': 62, 'p_wh': 20,
+                               'pump_id': '1006', 'stages': 250, 'freq': 50, 'h_pump': 1600}},
+    {'id': 'gassy', 'case': {'p_res': 270, 'pi': 0.8, 'fw': 20, 'rsb': 160, 'h_perf': 2400, 'd_tub': 62, 'p_wh': 25,
+                             'pump_id': '1006', 'stages': 300, 'freq': 50, 'h_pump': 1300}},
+    {'id': 'low', 'case': {'p_res': 180, 'pi': 0.15, 'fw': 40, 'rsb': 60, 'h_perf': 2200, 'd_tub': 62, 'p_wh': 15,
+                           'pump_id': '739', 'stages': 400, 'freq': 50, 'h_pump': 2000}},
+    {'id': 'big', 'case': {'p_res': 210, 'pi': 4.0, 'fw': 90, 'rsb': 80, 'h_perf': 1900, 'd_tub': 76, 'd_cas': 150, 'p_wh': 18,
+                           'pump_id': '753', 'stages': 180, 'freq': 50, 'h_pump': 1500}},
+]
+
 ok = True
 
 
@@ -139,7 +153,7 @@ check('пределы срыва подачи по моделям 1-4', all(abs(
 check('модель 5 (стенд Горидько): узлы таблицы из надстройки', abs(E.gas_factor(5, 0.05, 0.53) - 0.775547445) < 1e-9 and abs(E.gas_factor(5, 0.09, 0.37) - 0.596638655) < 1e-9
       and abs(E.gas_factor(5, 0.25, 0.0) - 0.141732283) < 1e-9 and abs(E.gas_factor(5, 0.0, 0.8) - 1.0) < 1e-12)
 check('без газа все модели дают множитель 1', all(abs(E.gas_factor(m, 0.0, 0.5) - 1.0) < 1e-12 for m in E.GAS_MODELS))
-cb = E.Case.from_dict({**E.PRESETS[1]['case'], 'lift': 'esp'})
+cb = E.Case.from_dict({**REF_PRESETS[1]['case'], 'lift': 'esp'})
 rb = E.calc_bench(cb)
 w = rb['cond']['well']
 check('стенд насоса в условиях скважины повторяет её рабочую точку', rb['cond']['linked'] and abs(rb['op']['dp'] - w['dp']) < 0.5,
@@ -269,7 +283,7 @@ check('упрощённая модель Маркеса, режим потока
 check('механистическая модель (порт) совпадает с VBA', e[3] < 2e-5 and e[2] < 1e-4, 'макс. расхождение %.0e' % e[3])
 check('модель ПКВ (порт) совпадает с VBA: работа и среднее за цикл, доля работы 0,2 и 0,5', e[4] < 2e-5, 'макс. расхождение %.0e' % e[4])
 
-cs = E.Case.from_dict({**E.PRESETS[1]['case'], 'lift': 'esp', 'gas_sep': 1})
+cs = E.Case.from_dict({**REF_PRESETS[1]['case'], 'lift': 'esp', 'gas_sep': 1})
 rs = E.calc_sep(cs)
 wop = E.calc(cs)['op']
 bal = rs['balance']
@@ -320,7 +334,7 @@ d = m0.data
 err = max(abs(d.p_shaft_kw / x3['p_shaft_kw'] - 1), abs(d.p_electr_kw / x3['p_motor_kw'] - 1), abs(d.power_cs_calc_w / 1000 / x3['p_cs_kw'] - 1))
 check('цепочка мощностей (вал, двигатель, станция управления) совпадает с Excel, простая модель ПЭД', err < 5e-3 and abs(d.i_lin_a / x3['i'] - 1) < 0.03,
       'мощности до %.2f%%, ток %.2f и %.2f А' % (err * 100, d.i_lin_a, x3['i']))
-cm = E.Case.from_dict({**E.PRESETS[1]['case'], 'lift': 'esp'})
+cm = E.Case.from_dict({**REF_PRESETS[1]['case'], 'lift': 'esp'})
 rm = MT.calc_motor(cm)
 om, bm = rm['op'], rm['op']['balance']
 check('автоподбор: двигатель из ряда, загрузка 50-80%, на зажимах расчётное напряжение',
@@ -354,7 +368,7 @@ check('градиент Ансари из unfpy: вес столба и доля
       eg < 1e-3 and abs(float(g[6]) - r17[6]) < 1e-4 and int(g[7]) == int(r17[7]), 'вес до %.3f%%, трение до %.1f%%' % (eg * 100, ef * 100))
 check('градиент Ансари: трение отличается от Excel не больше чем на 5% (для затруба трение почти не важно)', ef < 0.05, 'до %.1f%%' % (ef * 100))
 
-ca = E.Case.from_dict({**[p for p in E.PRESETS if p['id'] == 'watered'][0]['case'], 'lift': 'esp', 't_model': 0})  # линейная температура: проверяем затруб, а не теплообмен
+ca = E.Case.from_dict({**[p for p in REF_PRESETS if p['id'] == 'watered'][0]['case'], 'lift': 'esp', 't_model': 0})  # линейная температура: проверяем затруб, а не теплообмен
 wa = E.solve_esp(ca)
 pta = AN.point(ca, wa['q'], wa['p_int'], ca.t_at(ca.h_pump))
 la = {m: AN.level(ca, m, pta, wa['p_int'], detail=True) for m in (0, 1, 2)}
@@ -400,7 +414,7 @@ print('Профили по стволу (вкладка «Графики»)')
 
 
 def prof_of(pid, lift, corr):
-    cc = E.Case.from_dict({**[p for p in E.PRESETS if p['id'] == pid][0]['case'], 'lift': lift, 'corr': corr, 't_model': 0})
+    cc = E.Case.from_dict({**[p for p in REF_PRESETS if p['id'] == pid][0]['case'], 'lift': lift, 'corr': corr, 't_model': 0})
     rr = E.calc(cc)
     return cc, rr, rr['profile']
 
@@ -480,7 +494,7 @@ check('ЭЦН: на карту нанесены только НКТ (участ�
       pp2['map']['below_pump'] and max(pp2['map']['track']['h']) <= cp2.h_pump and pp2['map']['d'] == cp2.d_tub)
 
 print('Сепарация: коэффициенты заданы вручную (режим value_manual в CWellSeparation)')
-by = {**[p for p in E.PRESETS if p['id'] == 'young'][0]['case'], 'lift': 'esp'}
+by = {**[p for p in REF_PRESETS if p['id'] == 'young'][0]['case'], 'lift': 'esp'}
 
 
 def kman(**kw):
@@ -540,7 +554,7 @@ qv = ch.q_liq(x['p_in'], x['p_out'], 30.0)
 check('дебит через штуцер, критический дебит и давление в горловине совпадают с Excel',
       abs(qv - x['q']) < 0.005 and abs(ch.q_liq_max - x['q_max']) < 0.01 and abs(ch.p_crit_atma - x['p_crit']) < 0.005 and abs(ch.sonic_vel_msec - x['v_sonic']) < 0.05,
       'дебит %.3f и %.3f м³/сут' % (qv, x['q']))
-cy = E.Case.from_dict({**E.PRESETS[0]['case'], 'lift': 'natural', 't_model': 0})
+cy = E.Case.from_dict({**REF_PRESETS[0]['case'], 'lift': 'natural', 't_model': 0})
 o0 = E.calc(cy)['op']
 o1 = E.calc(E.Case.from_dict({**cy.to_dict(), 'p_line': 37}))['op']
 check('без штуцера расчёт скважины прежний: линейное давление ни на что не влияет', abs(o0['q_liq'] - o1['q_liq']) < 1e-9 and abs(o0['p_wf'] - o1['p_wf']) < 1e-9)
@@ -561,7 +575,7 @@ q20b = E.calc(E.Case.from_dict({**c20.to_dict(), 'p_line': 16}))['op']['q_liq']
 check('критическое истечение: дебит не зависит от давления в линии, докритическое: зависит',
       w8['critical'] and abs(q8b / q8 - 1) < 0.005 and not qd[40][1]['critical'] and q20b < qd[40][0] * 0.99,
       '8 мм: %.1f и %.1f, 40 мм: %.1f и %.1f м³/сут' % (q8, q8b, qd[40][0], q20b))
-ce = E.Case.from_dict({**E.PRESETS[1]['case'], 'lift': 'esp', 'choke_d': 6, 'p_line': 10})
+ce = E.Case.from_dict({**REF_PRESETS[1]['case'], 'lift': 'esp', 'choke_d': 6, 'p_line': 10})
 re_ = E.calc(ce)
 check('скважина с ЭЦН и штуцером: рабочая точка есть, устьевое давление согласовано', re_['op'] is not None and re_['wellhead']['p_wh'] > 10.5
       and re_['op']['q_liq'] < E.calc(E.Case.from_dict({**ce.to_dict(), 'choke_d': 0, 'p_wh': 10}))['op']['q_liq'],
@@ -611,7 +625,7 @@ check(f'коэффициенты теплопередачи трёх зон со
 check('градиент температуры в записи VBA совпадает с VBA', e_d < 1e-9, f'макс. расхождение {e_d:.1e}')
 ops = json.load(open(os.path.join(_here, 'ops_ref.json')))
 bad = []
-for pr in E.PRESETS:
+for pr in REF_PRESETS:
     for lift in ('natural', 'esp'):
         o = E.solve(E.Case.from_dict(dict(pr['case'], lift=lift, corr=0, t_model=0)))   # эталон 0.9.7: Беггс-Брилл и линейная температура
         want = ops[f"{pr['id']}|{lift}"]
@@ -680,10 +694,16 @@ check('анализ ЭЦН и сепарация берут температур
 
 print('Модели температуры как в Unifloc VBA (TEMP_CALC_METHOD) и теплофизика CAmbientFormation')
 _rg = E.calc_temp(E.Case(t_model=2, t_amb=12.0))
+_src_app_t = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'web', 'app.js'), encoding='utf-8').read()
 _g = _rg['variants'][1]
 check('по геотерме: на устье температура породы у поверхности, профиль совпадает с породой',
       _g['ok'] and abs(_g['t_wh'] - 12.0) < 1e-9 and _g['prof']['t'] == [12.0, E.Case().t_res], f"{_g['t_wh']:.1f} °C")
 _re = E.calc_temp(E.Case(lift='esp', t_model=2, t_amb=12.0))['variants'][1]
+_rge = E.calc_temp(E.Case(lift='esp', t_model=2, t_amb=12.0)); _mge = ' '.join(m['text'] for m in _rge['messages']); _vge = _rge['variants'][1]
+check('по геотерме с ЭЦН: пояснение и подпись карточки называют температуру на устье с нагревом в насосе, а не температуру породы',
+      _vge['ok'] and _vge['t_wh'] > 12.5 and f'На устье {_vge["t_wh"]:.0f} °C при температуре породы у поверхности 12 °C' in _mge and 'на устье 12 °C' not in _mge
+      and 'на устье 12 °C' in ' '.join(m['text'] for m in _rg['messages']) and 'остыл до породы' not in _src_app_t and 'выше насоса + нагрев ${fmt(dTp(geo), 1)} °C' in _src_app_t,
+      f'на устье {_vge["t_wh"]:.1f} °C, нагрев в насосе {_vge["t_dis"] - _vge["t_int"]:.1f} °C')
 check('по геотерме с ЭЦН: выше насоса геотерма плюс нагрев в насосе', _re['ok'] and abs(_re['t_wh'] - (12.0 + _re['t_dis'] - E.Case(t_amb=12.0, t_model=2).t_at(E.Case().h_pump))) < 0.05,
       f"устье {_re['t_wh']:.1f} °C")
 _d = E.Case()
@@ -701,6 +721,17 @@ _t1 = E.calc_temp(E.Case(t_model=1, h_gas=2.0))['op']['t_wh']
 check('хуже теплоотдача через газ в затрубе: устье теплее', _t1 > _t0 + 0.5, f"{_t0:.1f} → {_t1:.1f} °C")
 
 print('Готовые скважины')
+_bad_op = []
+for pr in E.PRESETS:
+    if 'pump_id' not in pr['case']:
+        continue
+    _re = E.calc_esp(E.Case.from_dict(dict(pr['case'], lift='esp')), with_profile=False); _oe = _re['op']
+    _rn = E.calc_natural(E.Case.from_dict(dict(pr['case'], lift='natural')), with_profile=False)['op']
+    if (_oe is None or _oe['zone'] != 'ok' or any(m['level'] == 'bad' for m in _re['messages'])
+            or _oe['gas_pump'] >= E.gas_limit_frac(E.Case.from_dict(pr['case']).gas_model) or (_rn and _oe['q_liq'] < _rn['q_liq'])):
+        _bad_op.append(pr['id'])
+check('готовые скважины с ЭЦН: насос в рабочей зоне, газа на приёме меньше предела, дебит не ниже фонтанного (модели по умолчанию)',
+      not _bad_op and len([p for p in E.PRESETS if 'pump_id' in p['case']]) == 4, ', '.join(_bad_op) or '4 примера')
 for pr in E.PRESETS:
     for lift in ('natural', 'esp'):
         cc = E.Case.from_dict(dict(pr['case'], lift=lift, t_model=0))   # баланс ниже собран для линейной температуры
@@ -727,7 +758,7 @@ for pr in E.PRESETS:
 # --------------------------------------------------------------------------------------
 import os as _os, re as _re
 print('\nФлюид по пути потока')
-cp = E.Case.from_dict(dict(E.PRESETS[1]['case'], lift='esp'))
+cp = E.Case.from_dict(dict(REF_PRESETS[1]['case'], lift='esp'))
 rp_ = E.calc_path(cp); ce = E.calc(cp); P = {x['id']: x for x in rp_['points']}
 check('точки пути совпадают с рабочей точкой стенда: дебит, давления на забое, приёме и выкиде',
       abs(rp_['q'] - ce['op']['q_liq']) < 0.05 and abs(P['wf']['p'] - ce['op']['p_wf']) < 0.05 and abs(P['int']['p'] - ce['op']['p_int']) < 0.05
@@ -742,16 +773,16 @@ check('линия «без сепарации»: на входе в насос �
       abs(P['pin']['nosep']['gas'] - P['int']['gas']) < 1e-9 and abs(P['pin']['nosep']['pb'] - P['int']['pb']) < 1e-9 and 'nosep' not in P['wf']
       and P['wh']['nosep']['gas'] > P['wh']['gas'] and P['dis']['nosep']['pb'] > P['dis']['pb'] and abs(P['wh']['nosep']['rp'] - P['res']['rp']) < 1e-9,
       f"устье: газа {P['wh']['gas'] * 100:.0f}% в потоке и {P['wh']['nosep']['gas'] * 100:.0f}% без сепарации")
-cn = E.Case.from_dict(dict(E.PRESETS[0]['case'], lift='natural', choke_d=8.0)); rn_ = E.calc_path(cn); cnn = E.calc(cn)
+cn = E.Case.from_dict(dict(REF_PRESETS[0]['case'], lift='natural', choke_d=8.0)); rn_ = E.calc_path(cn); cnn = E.calc(cn)
 check('фонтан: состав один от пласта до линии, со штуцером есть точка «за штуцером» с линейным давлением',
       len({round(x['rp'], 6) for x in rn_['points']}) == 1 and rn_['sep'] is None and rn_['points'][-1]['id'] == 'line' and abs(rn_['points'][-1]['p'] - cn.p_line) < 1e-9
       and abs(rn_['q'] - cnn['op']['q_liq']) < 0.05, f"{len(rn_['points'])} точек, Q {rn_['q']:.1f} м3/сут")
-cx = E.Case.from_dict(dict(E.PRESETS[1]['case'], lift='natural')); rx_ = E.calc_path(cx)
+cx = E.Case.from_dict(dict(REF_PRESETS[1]['case'], lift='natural')); rx_ = E.calc_path(cx)
 check('скважина не работает: показан только пласт и есть пояснение', not rx_['ok'] and len(rx_['points']) == 1 and rx_['messages'][0]['level'] == 'warn')
 
 print('\nФлюид: кривые для состава после сепарации')
 import json as _json
-_cq = E.Case.from_dict(dict(E.PRESETS[1]['case'], lift='esp')); _pl = E.calc_pvt(_cq); _cm = E.calc_pvt(_cq, comp=True); _pp = {x['id']: x for x in E.calc_path(_cq)['points']}
+_cq = E.Case.from_dict(dict(REF_PRESETS[1]['case'], lift='esp')); _pl = E.calc_pvt(_cq); _cm = E.calc_pvt(_cq, comp=True); _pp = {x['id']: x for x in E.calc_path(_cq)['points']}
 _d = lambda o: _json.dumps(o, sort_keys=True)
 check('переключатель выключен: ответ по флюиду тот же, что и раньше (в нём нет нового состава)', 'comp' not in _pl and 'orig' not in _pl)
 check('пластовый флюид в режиме сравнения: те же кривые, что без переключателя', _d(_cm['orig']['curves']) == _d(_pl['curves']) and _d(_cm['summary']) == _d(_pl['summary'])
@@ -770,9 +801,9 @@ check('ниже давления на приёме растворённого г
 _cr = E.calc_pvt(_cq, temps=[20, 46.7, 73.3, 100], comp=True)
 check('диапазон температур: новый состав на каждой температуре, пластовый флюид одной кривой при пластовой температуре',
       len(_cr['curves']) == 4 and abs(_cr['orig']['res']['t'] - _cq.t_res) < 1e-9 and _d(_cr['orig']['res']['rs']) == _d(_pl['curves'][0]['rs']))
-_cz = E.calc_pvt(E.Case.from_dict(dict(E.PRESETS[1]['case'], lift='esp', stages=20)), comp=True)
+_cz = E.calc_pvt(E.Case.from_dict(dict(REF_PRESETS[1]['case'], lift='esp', stages=20)), comp=True)
 check('насос не тянет, рабочей точки нет: показан пластовый флюид и есть пояснение',
-      _cz['comp'] == {'on': False} and _cz['messages'][0]['level'] == 'warn' and _d(_cz['curves']) == _d(E.calc_pvt(E.Case.from_dict(dict(E.PRESETS[1]['case'], lift='esp', stages=20)))['curves']))
+      _cz['comp'] == {'on': False} and _cz['messages'][0]['level'] == 'warn' and _d(_cz['curves']) == _d(E.calc_pvt(E.Case.from_dict(dict(REF_PRESETS[1]['case'], lift='esp', stages=20)))['curves']))
 
 print('\nИнтерфейс')
 _web = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '..', 'web')
@@ -900,7 +931,7 @@ def _close(a, b):
     return a == b
 
 
-_pc = next(p for p in E.PRESETS if p['id'] == 'watered')['case']
+_pc = next(p for p in REF_PRESETS if p['id'] == 'watered')['case']
 _reqs = [{'path': '/api/calc', 'body': {'case': dict(_pc, lift='esp')}}, {'path': '/api/pvt', 'body': {'case': dict(_pc, lift='esp'), 'comp': 1}},
          {'path': '/api/temp', 'body': {'case': dict(_pc, lift='natural', p_res=250, fw=10)}}, {'path': '/api/nope', 'body': {}}]
 _run = _sp.run([sys.executable, _os.path.join(_root, 'tests', 'site_emul.py'), _site], input='\n'.join(_json.dumps(r) for r in _reqs), capture_output=True, text=True, timeout=240)
@@ -915,7 +946,7 @@ _app = open(_os.path.join(_root, 'web', 'app.js'), encoding='utf-8').read()
 check('медленный расчёт: ползунок пересчитывает стенд, когда его отпустили; устаревший ответ не рисуется, старый не перекрывает новый',
       "rng.addEventListener('change', () => { if (held) release(); });" in _app and _app.count('if (outdated()) return;') == 3
       and 'if (my < (shown[lift] || 0)) return;' in _app and 'const SLOW_MS = 400;' in _app and 'body.calc .tab-page .charts' in open(_os.path.join(_root, 'web', 'style.css'), encoding='utf-8').read())
-_q = {'case': dict(E.PRESETS[0]['case'], lift='natural', p_wh=21)}
+_q = {'case': dict(REF_PRESETS[0]['case'], lift='natural', p_wh=21)}
 _api._cache.clear()
 _t1 = _api.api_timed('/api/calc', _q); _t2 = _api.api_timed('/api/calc', _q)
 _cj = _json.loads(_api.call_json('/api/calc', _json.dumps(_q)))
