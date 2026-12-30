@@ -806,18 +806,19 @@ check('график можно развернуть на всю область �
       and '.tab-page.zoomed .charts > .card:not(.z-on) { display: none; }' in _src['style.css'])
 check('имя стенда «Мехдобыч» в шапке и в заголовке страницы, знак нарисован цветами из палитры',
       '<h1>Мехдобыч</h1>' in _src['index.html'] and '<title>Мехдобыч' in _src['index.html'] and '.logo .lg-hat { fill: var(--vlp); }' in _src['style.css'])
-# подписи на плитках групп («Что меняем»): правила из комментария к TILE в web/app.js
+# подписи на плитках групп («Группы параметров»): правила из комментария к TILE в web/app.js
 _grp = [l for l in _src['app.js'].split('const GROUPS = [')[1].split('\n];')[0].splitlines() if l.lstrip().startswith('{ name:')]
 _shows = [_re.search(r"show: (\[[^\]]*\]|\w+)", l) for l in _grp]
 _tile = {k: (a, b) for k, a, b in _re.findall(r"(\w+): \['([^']*)', '([^']*)'\]", _src['app.js'].split('const TILE = {')[1].split('};')[0])}
 _its = [it for m in _shows if m and m.group(1).startswith('[') for it in _re.findall(r"'([^']+)'", m.group(1))]
 _nums = [it.lstrip('+-') for it in _its if not it.startswith('sel:')]
 _auto_tile = set(_re.findall(r"^  (\w+): \{ eff: [^\n]*tile: '", _src['app.js'], _re.M)); _sel_keys = set(_re.findall(r"^  (\w+): \{ label: '", _src['app.js'], _re.M))
-check('плитки групп: у каждой группы своя подпись, у числа есть подпись или единица, параметр «авто» показан словом, а не нулём',
+check('плитки групп: у каждой группы своя подпись, у числа есть подпись или единица, параметр «авто» показан словом, а не нулём; блок назван «Группы параметров»',
       len(_grp) > 20 and all(_shows) and all(k in _tile and (_tile[k][0] or _tile[k][1]) for k in _nums)
       and all(_tile[it[1:]][1] for it in _its if it[0] == '-') and all(it[1:] in _auto_tile for it in _its if it[0] == '+')
       and all(it[4:] in _sel_keys for it in _its if it.startswith('sel:')) and 'state.auto' not in _src['app.js']
       and "else if (AUTO[key] && !isManual(key, v)) { if (plus) parts.push(AUTO[key].tile); }" in _src['app.js']
+      and '<span>Группы параметров</span>' in _src['index.html'] and "'По одной' : 'Развернуть все'" in _src['app.js'] and ": 'Без изменений';" in _src['app.js']
       and '.side-nav small { font-family: var(--font-num); font-size: 11px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }' in _src['style.css'],
       f'{len(_grp)} групп, {len(set(_nums))} чисел и {len({it for it in _its if it.startswith("sel:")})} списков на плитках')
 

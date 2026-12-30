@@ -435,7 +435,7 @@ function syncTools() {
   u.title = past.length ? `Отменить (Ctrl+Z). ${stepText(hist.cur, past[past.length - 1])}` : 'Отменять пока нечего';
   r.title = next.length ? `Вернуть (Ctrl+Y). ${stepText(hist.cur, next[next.length - 1])}` : 'Возвращать нечего';
   const ref = presetCase(state.preset), ks = diffKeys(ref, state.case), d = $('#diff'), list = $('#diff-list');
-  d.innerHTML = ks.length ? `Изменено: <b>${ks.length}</b>` : 'Всё как в примере';
+  d.innerHTML = ks.length ? `Изменено: <b>${ks.length}</b>` : 'Без изменений';
   d.title = ks.length ? 'Показать, что изменено' : '';
   d.disabled = !ks.length; $('#reset').disabled = !ks.length;
   if (!ks.length) state.diff = false;
@@ -585,8 +585,8 @@ function syncNav() {
   }
   nav.classList.toggle('hidden', gs.length < 2);
   $('#nav-head').classList.toggle('hidden', gs.length < 2);
-  $('#nav-all').textContent = state.all ? 'По одной' : 'Показать все';
-  $('#nav-all').title = state.all ? 'Показывать только выбранную группу' : 'Показать параметры всех групп одним списком';
+  $('#nav-all').textContent = state.all ? 'По одной' : 'Развернуть все';
+  $('#nav-all').title = state.all ? 'Показывать только группу, выбранную плиткой' : 'Показать параметры всех групп одним списком';
   $$('button', nav).forEach((b, i) => { const d = GROUPS[gs[i].dataset.gi]; b.classList.toggle('dot', !!$('.ctl.changed', gs[i])); b.title = tileTitle(d); });
   fitTiles();
   spyNav();
