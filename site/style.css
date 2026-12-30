@@ -593,8 +593,9 @@ body:not(.m-mid):not(.m-flow) .g-fam:has(> .placeholder) { grid-template-rows: m
 body:not(.m-mid):not(.m-flow) .g-fam:has(> .fam-msgs) { grid-template-rows: minmax(0, 1fr) auto; }
 body:not(.m-mid):not(.m-flow) .fam-msgs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
 body:not(.m-mid):not(.m-flow) .s-tips .tips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 34px; }
+.legend .lg-link { margin-left: auto; font-size: 12px; }
 /* вкладка «Температура»: пояснение на месте графика, которого у выбранной модели нет */
-#page-temp .ch.placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 0 9%; font-size: 13px; line-height: 1.45; border: 1px dashed var(--line); border-radius: 8px; }
+#page-temp .ch.placeholder, #page-choke .ch.placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 0 9%; font-size: 13px; line-height: 1.45; border: 1px dashed var(--line); border-radius: 8px; }
 #page-sens .placeholder { flex: 1; display: grid; place-items: center; min-height: 160px; font-size: 14px; border: 1px dashed var(--line); border-radius: 8px; }
 .g-fam:has(> .placeholder) > #ch-fam-q { display: none; }
 
@@ -732,3 +733,17 @@ select { text-overflow: ellipsis; }
   .kpi { padding: 4px 8px 3px; }
   .kpi .k-val { font-size: 16px; }
 }
+
+/* телефон (v0.22.10). Safari на iPhone увеличивает страницу при фокусе на поле со шрифтом меньше 16 px и при двойном касании
+   (быстрые нажатия на стрелки вкладок, «отменить», «повторить»); после этого правый край шапки уходит за экран.
+   Щипком масштаб по-прежнему меняется. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: manipulation; }
+@media (pointer: coarse) and (max-width: 1099px) { select, input.num, textarea { font-size: 16px; } }
+@media (max-width: 759px) {
+  /* восемь видов «Разбора режима» в две строки по четыре: в одну строку помещались четыре, остальные были обрезаны */
+  #prof-view { display: grid; grid-template-columns: repeat(4, auto); width: 100%; }
+  #prof-view button { padding: 7px 5px; font-size: 12px; line-height: 16px; }
+  /* подпись модели в полосе вкладки: целиком, с переносом, а не 185 px с многоточием */
+  .strip-text.right { margin-left: 0; flex: 1 0 100%; max-width: none; white-space: normal; }
+}
+.cab-row.chk .cab-name { white-space: nowrap; }   /* диаметр с десятыми (равноценный штуцер) не переносится */

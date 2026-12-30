@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Мехдобыч: стенд мехдобычи</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="fonts.css?v=0.22.9">
-<link rel="stylesheet" href="style.css?v=0.22.9">
-<script src="palette.js?v=0.22.9"></script>
+<link rel="stylesheet" href="fonts.css?v=0.22.10">
+<link rel="stylesheet" href="style.css?v=0.22.10">
+<script src="palette.js?v=0.22.10"></script>
 </head>
 <body>
 <header class="top">
@@ -74,7 +74,7 @@
     <section class="tab-page fit hidden" id="page-pvt">
       <div class="kpis" id="kpi-pvt"></div>
       <div class="strip" id="pvt-bar">
-        <div class="seg" id="pvt-view"><button type="button" data-v="curves" class="on">Кривые</button><button type="button" data-v="path">По пути потока</button></div>
+        <div class="seg" id="pvt-view"><button type="button" data-v="curves" class="on">Кривые</button><button type="button" data-v="path">По пути системы</button></div>
         <span class="strip-title pv-curves">Состав</span>
         <div class="seg pv-curves" id="pvt-comp"><button type="button" data-v="0" class="on">Пластовый</button><button type="button" data-v="1" title="Флюид, который идет в насос и по НКТ после сепарации газа на приеме ЭЦН">После сепарации</button></div>
         <span class="strip-title pv-curves">Температура кривых</span>
@@ -146,7 +146,7 @@
         <div class="charts c-nat">
           <div class="card">
             <div class="card-head">
-              <h2>Узловой анализ на забое</h2>
+              <h2>Узловой анализ (забой)</h2>
               <div class="card-tools">
                 <button class="ghost" data-pin="natural">Запомнить как базу</button>
                 <button class="ghost hidden" data-unpin="natural">Убрать базу</button>
@@ -186,7 +186,7 @@
         <div class="charts c-esp">
           <div class="card">
             <div class="card-head">
-              <h2>Узловой анализ на забое</h2>
+              <h2>Узловой анализ (забой)</h2>
               <div class="card-tools">
                 <button class="ghost" data-pin="esp">Запомнить как базу</button>
                 <button class="ghost hidden" data-unpin="esp">Убрать базу</button>
@@ -199,7 +199,9 @@
             <div class="ch" id="ch-esp-dp"></div>
           </div>
           <div class="card">
-            <div class="card-head"><h2>Через насос: жидкость и газожидкостная смесь</h2></div>
+            <div class="card-head"><h2>Через насос: жидкость и газожидкостная смесь</h2>
+              <div class="card-tools"><div class="seg" id="esp-qx" title="По дебиту: расходы в условиях приема от дебита жидкости на поверхности. По Pзаб: кривая притока и те же расходы от забойного давления; область работы ЭЦН: средний расход смеси в насосе в рабочей зоне и газа на входе в насос не больше предела"><button type="button" data-v="q" class="on">По дебиту</button><button type="button" data-v="p">По Pзаб</button></div></div>
+            </div>
             <div class="ch" id="ch-esp-q"></div>
           </div>
           <div class="card">
@@ -417,7 +419,7 @@
       </div>
     </section>
 
-    <!-- 9. температура потока по стволу -->
+    <!-- 9. температура флюида по стволу -->
     <section class="tab-page fit hidden" id="page-temp">
       <div class="kpis" id="kpi-temp"></div>
       <div class="strip" id="temp-bar">
@@ -435,7 +437,7 @@
             <div class="ch" id="ch-t-prof"></div>
           </div>
           <div class="card">
-            <div class="card-head"><h2>Температура потока на устье от дебита</h2></div>
+            <div class="card-head"><h2>Температура флюида на устье от дебита</h2></div>
             <div class="ch" id="ch-t-q"></div>
           </div>
           <div class="card">
@@ -447,7 +449,7 @@
             <div class="ch" id="ch-t-warm"></div>
           </div>
           <div class="card">
-            <div class="card-head"><h2>Температура по пути</h2></div>
+            <div class="card-head"><h2>Температура по пути системы</h2></div>
             <div class="bal" id="temp-chain"></div>
           </div>
         </div>
@@ -484,7 +486,7 @@
         <div class="charts c-pvt">
           <div class="card">
             <div class="card-head">
-              <h2>Узел на устье</h2>
+              <h2>Узловой анализ (устье)</h2>
               <div class="card-tools">
                 <button class="ghost" data-pin="choke">Запомнить как базу</button>
                 <button class="ghost hidden" data-unpin="choke" title="Убрать базу" aria-label="Убрать базу">✕</button>
@@ -501,7 +503,7 @@
             <div class="bal" id="choke-table"></div>
           </div>
           <div class="card">
-            <div class="card-head"><h2>Забой: лифт со штуцером и без</h2></div>
+            <div class="card-head"><h2>Узловой анализ (забой)</h2></div>
             <div class="ch" id="ch-c-bot"></div>
           </div>
           <div class="card">
@@ -509,7 +511,7 @@
             <div class="ch" id="ch-c-char"></div>
           </div>
           <div class="card">
-            <div class="card-head"><h2>Давление по пути</h2></div>
+            <div class="card-head"><h2>Давление по пути системы</h2></div>
             <div class="bal" id="choke-chain"></div>
           </div>
         </div>
@@ -517,7 +519,7 @@
           <div class="card"><div class="card-head"><h2>Что происходит</h2></div><div class="msgs" id="msg-choke"></div></div>
           <div class="card"><div class="card-head"><h2>Что попробовать</h2></div>
           <ol class="tips">
-            <li>Включите штуцер 8 мм на скважине «Фонтанная». Уменьшайте диаметр: как движется рабочая точка на узле устья?</li>
+            <li>Включите штуцер 8 мм на скважине «Фонтанная». Уменьшайте диаметр: как движется рабочая точка на графике «Узловой анализ (устье)»?</li>
             <li>При каком диаметре истечение становится критическим? Что происходит с дебитом, если после этого менять линейное давление?</li>
             <li>Поднимите линейное давление с 10 до 30 атм при штуцере 6 мм и при 20 мм. Почему реакция скважины разная?</li>
             <li>Почему на графике «Характеристика штуцера» левее критического отношения дебит не растет?</li>
@@ -722,8 +724,8 @@
     </section>
   </main>
 </div>
-<script src="local.js?v=0.22.9" data-v="0.22.9"></script>
-<script src="chart.js?v=0.22.9"></script>
-<script src="app.js?v=0.22.9"></script>
+<script src="local.js?v=0.22.10" data-v="0.22.10"></script>
+<script src="chart.js?v=0.22.10"></script>
+<script src="app.js?v=0.22.10"></script>
 </body>
 </html>

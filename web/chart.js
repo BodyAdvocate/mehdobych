@@ -84,7 +84,8 @@ const Chart = (() => {
     tip.style.left = tx + 'px'; tip.style.top = ty + 'px';
   }
 
-  /* cfg: { xLabel, yLabel, y2Label, xMin, xMax, yMin, yMax, y2Min, y2Max, invertY, hover: 'x'|'y'|false,
+  /* cfg: { xLabel, yLabel, y2Label, yColor, y2Color (цвет чисел и названия оси: в цвет кривой, когда на оси одна кривая),
+            xMin, xMax, yMin, yMax, y2Min, y2Max, invertY, hover: 'x'|'y'|false,
             series: [{name, color, x, y, dash, width, axis, opacity, legend, unit}],
             bands: [{x0, x1, color, label}], hlines: [{y, color, dash, label}], vlines: [{x, color, dash, label, row}],
             markers: [{x, y, color, hollow, label, axis}], xUnit, yUnit, height } */
@@ -159,6 +160,14 @@ const Chart = (() => {
       it.appendChild(document.createTextNode(mk.label));
       lg.appendChild(it);
     }
+    // cfg.legendLink = { text, title, onClick }: ссылка в конце легенды. Добавляется до расчета высоты графика, поэтому перенос легенды на вторую строку график не обрезает
+    if (cfg.legendLink) {
+      const lk = document.createElement('button');
+      lk.type = 'button'; lk.className = 'linkbtn lg-link'; lk.textContent = cfg.legendLink.text;
+      if (cfg.legendLink.title) lk.title = cfg.legendLink.title;
+      lk.addEventListener('click', cfg.legendLink.onClick);
+      lg.appendChild(lk);
+    }
     host.appendChild(lg);
     // высота 'fit': занять все место, что осталось в контейнере под легендой
     // карточка уже 260 px: рисунок ужимается по ширине, поэтому высоту берем с запасом, чтобы он занял ее целиком
@@ -224,27 +233,29 @@ const Chart = (() => {
       }
     }
     for (const h of cfg.hlines || []) if (h.y != null && isFinite(sy(h.y))) for (let x = m.l; x <= m.l + pw; x += 5) refs.push([x, sy(h.y)]);
-    const place = (t, spots, own) => {
-      let box = null, best = null, least = Infinity;
+    const hit = (a, o) => a.x < o.x + o.w && a.x + a.w > o.x && a.y < o.y + o.h && a.y + a.h > o.y;
+    const place = (t, spots, own, avoid) => {   // avoid: области, рядом с которыми подпись не ставится (см. подписи опорных линий)
+      let box = null, best = null, least = Infinity, fits = null;
       for (const s of spots) {
         for (const k in s) t.setAttribute(k, s[k]);
         const b = t.getBBox();
         box = { x: b.x, y: b.y + 2, w: b.width, h: b.height - 4 };
         const inside = box.x >= m.l - 6 && box.x + box.w <= m.l + pw + 6 && box.y >= m.t - 4 && box.y + box.h <= m.t + ph + 2;
-        if (inside && !busy.some(o => !(own && o.mk === own) && box.x < o.x + o.w && box.x + box.w > o.x && box.y < o.y + o.h && box.y + box.h > o.y)) {
+        if (inside && !fits) fits = s;
+        if (inside && !(avoid || []).some(o => hit(box, o)) && !busy.some(o => !(own && o.mk === own) && box.x < o.x + o.w && box.x + box.w > o.x && box.y < o.y + o.h && box.y + box.h > o.y)) {
           const over = own && !own.drop ? 0 : (own ? trail.concat(refs) : trail).filter(p => p[0] > box.x && p[0] < box.x + box.w && p[1] > box.y - 1 && p[1] < box.y + box.h + 1).length;
           if (over < least) { least = over; best = s; }
           if (!over) break;
         }
       }
       if (!best && own && own.opt) { t.remove(); return; }   // необязательная подпись: свободного места нет, не рисуем
-      best = best || spots[0];
+      best = best || (avoid && fits) || spots[0];   // свободного места нет: хотя бы внутри рисунка
       for (const k in best) t.setAttribute(k, best[k]);
       const b = t.getBBox();
       box = { x: b.x, y: b.y + 2, w: b.width, h: b.height - 4 };
       busy.push(box);
     };
-    const topLabel = (t, text, spots) => { t.textContent = text; topLabels.push(t); place(t, spots); };
+    const topLabel = (t, text, spots, avoid) => { t.textContent = text; topLabels.push(t); place(t, spots, null, avoid); };
     for (const b of cfg.bands || []) {
       const a = Math.max(x0, Math.min(x1, b.x0)), c = Math.max(x0, Math.min(x1, b.x1));
       el('rect', { x: sx(a), y: m.t, width: Math.max(0, sx(c) - sx(a)), height: ph, fill: b.color, opacity: 0.13 }, svg);
@@ -265,7 +276,7 @@ const Chart = (() => {
       if (v < y0 - 1e-9 || v > y1 + 1e-9) continue;
       el('line', { x1: m.l, x2: m.l + pw, y1: sy(v), y2: sy(v), class: 'grid' }, svg);
       if (logY && yt.length * 16 > ph && Math.abs(Math.log10(v) - Math.round(Math.log10(v))) > 1e-6) continue;
-      el('text', { x: m.l - 8, y: sy(v) + 4, 'text-anchor': 'end', class: 'tick' }, svg).textContent = fmt(v);
+      el('text', Object.assign({ x: m.l - 8, y: sy(v) + 4, 'text-anchor': 'end', class: 'tick' }, cfg.yColor ? { style: `fill:${cfg.yColor}` } : {}), svg).textContent = fmt(v);
     }
     for (const v of xt) {
       if (v < x0 - 1e-9 || v > x1 + 1e-9) continue;
@@ -279,29 +290,26 @@ const Chart = (() => {
     }
     if (hasY2) for (const v of zt) {
       if (v < z0 - 1e-9 || v > z1 + 1e-9) continue;
-      el('text', { x: m.l + pw + 8, y: sz(v) + 4, 'text-anchor': 'start', class: 'tick' }, svg).textContent = fmt(v);
+      el('text', Object.assign({ x: m.l + pw + 8, y: sz(v) + 4, 'text-anchor': 'start', class: 'tick' }, cfg.y2Color ? { style: `fill:${cfg.y2Color}` } : {}), svg).textContent = fmt(v);
     }
     el('rect', { x: m.l, y: m.t, width: pw, height: ph, class: 'frame' }, svg);
     /* название оси целиком внутри рисунка: длинное сдвигается от края, а если длиннее самого рисунка, сжимается по длине */
-    const axisName = (text, x, y, mid, room, turn) => {
-      const t = el('text', { x, y, 'text-anchor': 'middle', class: 'axis-label' }, svg);
+    const axisName = (text, x, y, mid, room, turn, color) => {
+      const t = el('text', Object.assign({ x, y, 'text-anchor': 'middle', class: 'axis-label' }, color ? { style: `fill:${color}` } : {}), svg);
       t.textContent = text;
       const full = t.getBBox().width, len = Math.min(full, room - 6), at = Math.max(len / 2 + 3, Math.min(room - len / 2 - 3, mid));
       if (len < full) { t.setAttribute('textLength', len); t.setAttribute('lengthAdjust', 'spacingAndGlyphs'); }
       if (turn) { t.setAttribute('y', at); t.setAttribute('transform', `rotate(${turn} ${x} ${at})`); } else t.setAttribute('x', at);
     };
     if (cfg.xLabel) axisName(cfg.xLabel, m.l + pw / 2, H - 8, m.l + pw / 2, W, 0);
-    if (cfg.yLabel) axisName(cfg.yLabel, 14, 0, m.t + ph / 2, H, -90);
-    if (hasY2 && cfg.y2Label) axisName(cfg.y2Label, W - 13, 0, m.t + ph / 2, H, 90);
+    if (cfg.yLabel) axisName(cfg.yLabel, 14, 0, m.t + ph / 2, H, -90, cfg.yColor);
+    if (hasY2 && cfg.y2Label) axisName(cfg.y2Label, W - 13, 0, m.t + ph / 2, H, 90, cfg.y2Color);
 
     const g = el('g', { 'clip-path': `url(#${cid})` }, svg);
-    // опорные линии
-    for (const h of cfg.hlines || []) {
-      if (h.y == null || h.y < Math.min(y0, y1) || h.y > Math.max(y0, y1)) continue;
-      el('line', { x1: m.l, x2: m.l + pw, y1: sy(h.y), y2: sy(h.y), stroke: h.color || PAL.ink3, 'stroke-dasharray': h.dash || '4 4', 'stroke-width': 1.2 }, g);
-      if (h.label) topLabel(el('text', { x: m.l + pw - 6, y: sy(h.y) - 5, 'text-anchor': 'end', class: 'ref-label', fill: h.color || PAL.ink2 }, g), h.label,
-        [[m.l + pw - 6, -5, 'end'], [m.l + pw - 6, 13, 'end'], [m.l + 7, -5, 'start'], [m.l + 7, 13, 'start']].map(p => ({ x: p[0], y: sy(h.y) + p[1], 'text-anchor': p[2] })));
-    }
+    /* опорные линии. Сначала вертикальные: их подписи привязаны к строке у кромки рисунка. Подпись горизонтальной линии ставится после
+       и не ближе строки к ним (vKeep): иначе две подписи встают друг под другом и читаются как одна в две строки.
+       Места для подписи горизонтальной линии по порядку: у правого края, у левого, в середине */
+    const vKeep = [];
     for (const v of cfg.vlines || []) {
       if (v.x == null || v.x < x0 || v.x > x1) continue;
       el('line', { x1: sx(v.x), x2: sx(v.x), y1: m.t, y2: m.t + ph, stroke: v.color || PAL.ink3, 'stroke-dasharray': v.dash || '4 4', 'stroke-width': 1.2 }, g);
@@ -311,7 +319,16 @@ const Chart = (() => {
         for (const side of right ? ['end', 'start'] : ['start', 'end']) for (let r = v.row || 0; r < 6; r++)
           spots.push({ x: sx(v.x) + (side === 'end' ? -5 : 5), y: cfg.invertY ? m.t + 14 + 14 * r : m.t + ph - 7 - 14 * r, 'text-anchor': side });
         topLabel(el('text', { class: 'ref-label', fill: v.color || PAL.ink2 }, g), v.label, spots);
+        const vb = busy[busy.length - 1];
+        vKeep.push({ x: vb.x - 8, y: vb.y - 14, w: vb.w + 16, h: vb.h + 28 });
       }
+    }
+    for (const h of cfg.hlines || []) {
+      if (h.y == null || h.y < Math.min(y0, y1) || h.y > Math.max(y0, y1)) continue;
+      el('line', { x1: m.l, x2: m.l + pw, y1: sy(h.y), y2: sy(h.y), stroke: h.color || PAL.ink3, 'stroke-dasharray': h.dash || '4 4', 'stroke-width': 1.2 }, g);
+      if (h.label) topLabel(el('text', { x: m.l + pw - 6, y: sy(h.y) - 5, 'text-anchor': 'end', class: 'ref-label', fill: h.color || PAL.ink2 }, g), h.label,
+        [[m.l + pw - 6, -5, 'end'], [m.l + pw - 6, 13, 'end'], [m.l + 7, -5, 'start'], [m.l + 7, 13, 'start'], [m.l + pw / 2, -5, 'middle'], [m.l + pw / 2, 13, 'middle']]
+          .map(p => ({ x: p[0], y: sy(h.y) + p[1], 'text-anchor': p[2] })), vKeep);
     }
     // линии
     for (const s of series) {

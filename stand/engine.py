@@ -1016,7 +1016,7 @@ def _profile_extras(c: Case, prof: dict) -> None:
         notes.append({'level': 'info', 'text': f'Проскальзывание: на устье газ составляет {g0 * 100:.0f}% расхода, но занимает только {(1 - hl0) * 100:.0f}% сечения, '
                                                'потому что всплывает быстрее жидкости. Из-за этого столб тяжелее, чем по расходной доле.'})
     if c.t_model == 1:
-        txt = (f'Температура потока рассчитана по теплообмену с породой (модель с вкладки «Температура»): на устье {prof["t"][0]:.0f} °C '
+        txt = (f'Температура флюида рассчитана по теплообмену с породой (модель с вкладки «Температура»): на устье {prof["t"][0]:.0f} °C '
                f'при температуре породы у поверхности {c.t_amb:.0f} °C.')
         d_res = prof['t'][-1] - c.t_res
         if abs(d_res) >= 0.1:
@@ -1026,10 +1026,10 @@ def _profile_extras(c: Case, prof: dict) -> None:
         notes.append({'level': 'info', 'text': txt})
     elif nt:
         dt = prof['t'][nt - 1] - prof['t'][nt]
-        notes.append({'level': 'info', 'text': 'Температура потока не рассчитывается: она принята линейной между пластовой и устьевой. '
+        notes.append({'level': 'info', 'text': 'Температура флюида не рассчитывается: она принята линейной между пластовой и устьевой. '
                                                f'В насосе поток нагревается на {dt:.1f} °C, выше насоса линия сдвинута на эту величину.'})
     else:
-        notes.append({'level': 'info', 'text': 'Температура потока не рассчитывается: она принята линейной между пластовой и устьевой (обе заданы на вкладке «Флюид»).'})
+        notes.append({'level': 'info', 'text': 'Температура флюида не рассчитывается: она принята линейной между пластовой и устьевой (обе заданы на вкладке «Флюид»).'})
     prof['notes'] = notes
     mp = prof.get('map')
     if mp:
@@ -1647,7 +1647,7 @@ def esp_chain_up(c: Case, q: float, p_wf: float) -> dict | None:
     q_mix_dis = float(f_dis.q_mix_rcm3day)
     if hot:
         # выше насоса НКТ остывает через затруб: под уровнем в нем жидкость, над уровнем газ (он изолирует лучше)
-        h_lev = min(c.h_pump, max(0.0, float(annulus(c, p_int, q)['h_dyn'])))
+        h_lev = min(c.h_pump, max(0.0, float(annulus(c, p_int, q, t_pump)['h_dyn'])))
         p_wh, tt_tub = pipe_up_heat(sep['feed'].clone(), c.h_pump, c.d_tub, p_dis, t_dis, c.corr, heat_env(c, c.h_pump, h_lev))
         t_wh = tt_tub.top
     else:
@@ -1856,13 +1856,18 @@ def annulus_simple(c: Case, p_int: float, p_cas: float | None = None) -> dict:
     return {'h_dyn': h, 'p_level': p_gas(h), 'state': 'ok', 'h': [0.0, h, c.h_pump], 'p': [p_cas, p_gas(h), p_int]}
 
 
-def annulus(c: Case, p_int: float, q: float | None = None) -> dict:
-    """Затруб в рабочей точке по выбранной модели. Без дебита (нечем считать газ в затрубе) всегда простая оценка."""
+def annulus(c: Case, p_int: float, q: float | None = None, t_int: float | None = None) -> dict:
+    """Затруб в рабочей точке по выбранной модели. Без дебита (нечем считать газ в затрубе) всегда простая оценка.
+
+    t_int: температура на приеме, при которой считается сепарация и расход газа в затруб. В расчетной модели температуры
+    это температура потока на приеме из расчета теплообмена, а не геотерма на глубине насоса: иначе уровень здесь
+    расходился с вкладкой «Затруб», где условия на приеме берутся из рабочей точки (bench_conditions).
+    """
     if c.ann_model == 0 or q is None:
         return annulus_simple(c, p_int)
     from stand import annulus as ann_mod  # здесь, а не наверху: модуль сам опирается на engine
     try:
-        pt = ann_mod.point(c, q, p_int, c.t_at(c.h_pump))
+        pt = ann_mod.point(c, q, p_int, c.t_at(c.h_pump) if t_int is None else t_int)
         return ann_mod.level(c, c.ann_model, pt, p_int)
     except Exception:
         return annulus_simple(c, p_int)
@@ -1875,7 +1880,7 @@ def calc_esp(c: Case, n: int = 15, with_profile: bool = True) -> dict:
     ipr = [ipr_pwf(q, c.p_res, pb, c.pi, c.fw) for q in qs]
     vlp_nat = [vlp_natural(c, q) for q in qs]
 
-    keys = ('dp_pump', 'dp_req', 'p_int', 'gas_pump', 'gas_before', 'q_mix', 'q_mix_before', 'q_liq_rc')
+    keys = ('dp_pump', 'dp_req', 'p_int', 'gas_pump', 'gas_before', 'q_mix', 'q_mix_before', 'q_liq_rc', 'q_mix_avg')
     cur = {k: [] for k in keys}
     ups, vlp_esp, resid = [], [], []
 
@@ -1888,7 +1893,8 @@ def calc_esp(c: Case, n: int = 15, with_profile: bool = True) -> dict:
         sep = up['sep']
         return {'dp_pump': up['p_dis'] - up['p_int'], 'dp_req': p_dis_need - up['p_int'], 'p_int': up['p_int'],
                 'gas_pump': sep['gas_pump'], 'gas_before': sep['gas_before'], 'q_mix': sep['q_mix'],
-                'q_mix_before': sep['q_mix_before'], 'q_liq_rc': sep['q_liq_rc']}
+                'q_mix_before': sep['q_mix_before'], 'q_liq_rc': sep['q_liq_rc'],
+                'q_mix_avg': 0.5 * (sep['q_mix'] + up['q_mix_dis'])}
 
     for q, pwf in zip(qs, ipr):
         up = esp_chain_up(c, q, pwf)
@@ -1961,6 +1967,7 @@ def calc_esp(c: Case, n: int = 15, with_profile: bool = True) -> dict:
         'ipr_knee': ipr_knee(c, pb),
         'gas_lock': gas_lock,
         'gas_limit': gas_limit_frac(c.gas_model),
+        'pwf_window': None,
         'gas_model': GAS_MODELS[c.gas_model],
         'points': points,
         'op': None,
@@ -1973,7 +1980,7 @@ def calc_esp(c: Case, n: int = 15, with_profile: bool = True) -> dict:
         q = op_pt['q']
         op_pt['limit'] = up['limit']
         fw = c.fw / 100.0
-        ann = annulus(c, up['p_int'], q)
+        ann = annulus(c, up['p_int'], q, up['t_int'])
         power_el = up['power_shaft_kw'] / MOTOR_EFF
         q_oil = q * (1 - fw)
         sep = up['sep']
@@ -2028,13 +2035,73 @@ def calc_esp(c: Case, n: int = 15, with_profile: bool = True) -> dict:
         for key, val in (('q', q), ('ipr', up['p_wf']), ('vlp_nat', vlp_natural(c, q)), ('vlp', up['p_wf']),
                          ('dp_pump', dp), ('dp_req', dp), ('p_int', up['p_int']),
                          ('gas_pump', sep['gas_pump']), ('gas_before', sep['gas_before']), ('q_mix', sep['q_mix']),
-                         ('q_mix_before', sep['q_mix_before']), ('q_liq_rc', sep['q_liq_rc'])):
+                         ('q_mix_before', sep['q_mix_before']), ('q_liq_rc', sep['q_liq_rc']),
+                         ('q_mix_avg', 0.5 * (sep['q_mix'] + up['q_mix_dis']))):
             curves[key].insert(i, float(val))
         if with_profile:
             res['profile'] = _esp_profile(c, q, up)
             res['profile']['annulus'] = {'h': ann['h'], 'p': ann['p']}
+    # хвост кривых между последней рассчитанной точкой сетки и потенциалом пласта: там расход смеси растет быстрее всего,
+    # а сетка дебитов кончается. Нужен графику «от забойного давления» и нижней границе окна применимости насоса
+    tail = {k: [] for k in ('q', 'ipr', 'q_mix', 'q_mix_before', 'q_liq_rc', 'q_mix_avg', 'gas_pump')}
+    q_last = max((float(q) for q, u in zip(qs, ups) if u is not None), default=None)
+    if q_last is not None and q_last < q_aof:
+        for x in (0.2, 0.4, 0.6, 0.8):
+            qm = q_last + (q_aof - q_last) * x
+            pm = ipr_pwf(qm, c.p_res, pb, c.pi, c.fw)
+            um = esp_chain_up(c, qm, pm)
+            if um is None:
+                break
+            sp = um['sep']
+            for k, v in (('q', qm), ('ipr', pm), ('q_mix', sp['q_mix']), ('q_mix_before', sp['q_mix_before']), ('q_liq_rc', sp['q_liq_rc']),
+                         ('q_mix_avg', 0.5 * (sp['q_mix'] + um['q_mix_dis'])), ('gas_pump', sp['gas_pump'])):
+                tail[k].append(float(v))
+    res['tail'] = tail
+    res['pwf_window'] = pwf_window(curves, passport, res['gas_limit'], tail)   # после вставки рабочей точки в кривые
     res['messages'] = _messages_esp(c, res)
     return res
+
+
+def pwf_window(curves: dict, passport: dict, gas_limit: float, tail: dict = None):
+    """Окно забойных давлений, в котором насос применим на этой глубине спуска: средний расход смеси в насосе
+    (прием и выкид пополам, тот же критерий, что в _zone) лежит в рабочей зоне, а доля газа на входе в насос
+    не выше предела. Кривые берутся из расчета по сетке дебитов, между точками линейная интерполяция.
+    tail: точки ниже последней точки сетки (см. calc_esp), чтобы нижняя граница не обрывалась на сетке.
+    Возвращает границы окна, дебиты жидкости на них и причину каждой границы, либо None, если окна нет."""
+    pts = [(p, q, qa, g) for src in (curves, tail or {'q': []})
+           for p, q, qa, g in zip(src['ipr'] if src['q'] else [], src['q'], src.get('q_mix_avg', []), src.get('gas_pump', []))
+           if qa is not None and g is not None]
+    if len(pts) < 2:
+        return None
+    pts.sort(key=lambda v: v[0])
+    p, q, qa, g = (np.array(v, dtype=float) for v in zip(*pts))
+    pp = np.linspace(p[0], p[-1], 801)
+    qa_f, g_f, q_f = np.interp(pp, p, qa), np.interp(pp, p, g), np.interp(pp, p, q)
+    ok = (qa_f >= passport['q_opt_min']) & (qa_f <= passport['q_opt_max']) & (g_f <= gas_limit)
+    best, i = None, 0
+    while i < len(pp):   # самый длинный непрерывный участок
+        if ok[i]:
+            j = i
+            while j + 1 < len(pp) and ok[j + 1]:
+                j += 1
+            if best is None or j - i > best[1] - best[0]:
+                best = (i, j)
+            i = j + 1
+        else:
+            i += 1
+    if best is None or best[1] == best[0]:
+        return None
+    i, j = best
+
+    def why(k, edge):
+        if k == edge:
+            return 'end'   # край рассчитанной кривой: дальше стенд не считал
+        if g_f[k] > gas_limit:
+            return 'gas'
+        return 'left' if qa_f[k] < passport['q_opt_min'] else 'right'
+
+    return {'p_lo': float(pp[i]), 'p_hi': float(pp[j]), 'q_lo': float(q_f[i]), 'q_hi': float(q_f[j]),
+            'lo_by': why(max(i - 1, 0), i), 'hi_by': why(min(j + 1, len(pp) - 1), j)}
 
 
 def _zone(q_mix: float, passport: dict) -> str:
@@ -2776,11 +2843,17 @@ def gas_sep_list() -> list:
 
 
 # Названия без слова «скважина»: оно стоит в подписи списка, а длинное название в список (244 пикселя) не помещается.
+# Затрубное давление: по умолчанию 10 атм, равно линейному (газ из затруба уходит в линию через обратный клапан).
+# В двух скважинах, которые способны фонтанировать (young, gassy), при таком давлении столб нефти с газом в затрубе
+# доходит до устья при любом насосе из базы: динамического уровня нет, скважина работала бы и по затрубу. Там задано
+# 35 и 40 атм (затруб прикрыт, давление держится выше линейного), чтобы уровень был в каждом примере с насосом.
+# Подбор насоса, числа ступеней и глубины спуска уровня при 10-15 атм не дает (перебор в v0.22.10, см. README).
+# На фонтанный режим затрубное давление не влияет.
 PRESETS = [
     {
         'id': 'young', 'name': 'Фонтанная',
         'note': 'Высокое пластовое давление, воды почти нет. Фонтанирует сама.',
-        'case': {'p_res': 250, 'pi': 1.0, 'fw': 10, 'rsb': 100, 'h_perf': 2000, 'd_tub': 62, 'p_wh': 20},
+        'case': {'p_res': 250, 'pi': 1.0, 'fw': 10, 'rsb': 100, 'h_perf': 2000, 'd_tub': 62, 'p_wh': 20, 'p_cas': 35},
     },
     {
         'id': 'watered', 'name': 'Обводненная с ЭЦН',
@@ -2793,7 +2866,7 @@ PRESETS = [
         'note': 'Газа много: скважина фонтанирует, ЭЦН5-125 с газосепаратором на 2200 м добавляет дебит. '
                 'Задание: уберите газосепаратор и поднимите насос до 1300 м.',
         'case': {'p_res': 270, 'pi': 0.8, 'fw': 20, 'rsb': 160, 'h_perf': 2400, 'd_tub': 62, 'p_wh': 25,
-                 'pump_id': '737', 'stages': 300, 'freq': 50, 'h_pump': 2200, 'gas_sep': 1},
+                 'pump_id': '737', 'stages': 300, 'freq': 50, 'h_pump': 2200, 'gas_sep': 1, 'p_cas': 40},
     },
     {
         'id': 'low', 'name': 'Малодебитная',
@@ -2865,7 +2938,6 @@ def wellhead_info(c: Case, res: dict) -> dict:
 
 
 CHOKE_SERIES = (3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 15.0, 20.0)
-CHOKE_D_SHOW = 8.0  # диаметр для графиков, пока штуцер не установлен
 
 
 def _wellhead_avail(c: Case, q: float, pb: float) -> tuple:
@@ -2912,12 +2984,27 @@ def calc_choke(c: Case, n: int = 14) -> dict:
     q_aof = ipr_q(0.0, c.p_res, pb, c.pi, c.fw)
     free = calc(replace(c, choke_d=0.0, p_wh=c.p_line))   # без штуцера: на устье сразу линейное давление
     op_free = free['op']
-    d_show = c.choke_d if c.choke_d > 0 else CHOKE_D_SHOW
+    # штуцер, равноценный заданному устьевому давлению: при дебите рабочей точки и линейном давлении перед ним ровно p_wh
+    equiv = None
+    if c.choke_d <= 0 and op and c.p_wh > c.p_line + 0.05:
+        f_op = _tub_feed(c, op['q_liq'], op)
+        t_op = op.get('t_wh', c.t_wh_set) if c.t_model == 1 else c.t_wh_set
+        gap = lambda d: choke_state(c, op['q_liq'], f_op, d, t_wh=t_op)['p_buf'] - c.p_wh  # noqa: E731
+        try:
+            if gap(1.0) > 0.0 > gap(30.0):   # 30 мм: наибольший диаметр, который можно задать в стенде
+                d_eq = float(brentq(gap, 1.0, 30.0, xtol=0.001))
+                equiv = {'d': d_eq, 'critical': choke_state(c, op['q_liq'], f_op, d_eq, t_wh=t_op)['critical']}
+        except Exception:
+            equiv = None
+    # без штуцера выделенная кривая, отметка на регулировочной кривой и характеристика строятся для равноценного штуцера:
+    # так они описывают текущий режим. Если его нет (давление на устье не выше линейного, скважина не работает),
+    # выделять нечего: d_show = None, характеристики нет. Условный пример не подставляется.
+    d_show = c.choke_d if c.choke_d > 0 else (round(equiv['d'], 1) if equiv else None)
     qs = [float(v) for v in np.linspace(0.04, 0.97, n) * q_aof]
     at = [_wellhead_avail(c, q, pb) for q in qs]
     avail, t_whs = [a[0] for a in at], [a[1] for a in at]  # температура на устье: заданная или, в расчетной модели, своя для каждого дебита
     feeds = [_tub_feed(c, q, op or op_free) for q in qs]
-    series = sorted(set(CHOKE_SERIES) | {float(d_show)})
+    series = sorted(set(CHOKE_SERIES) | ({float(d_show)} if d_show else set()))
     cap = 1.6 * max([v for v in avail if v is not None] + [c.p_line * 2.0])
     curves, reg = [], []
     for d in series:
@@ -2932,22 +3019,24 @@ def calc_choke(c: Case, n: int = 14) -> dict:
         reg.append({'d': d, 'q': x[0] if x else None, 'p_wh': x[1] if x else None, 'critical': crit, 'current': abs(d - c.choke_d) < 1e-9})
     # характеристика штуцера: дебит от давления за ним при давлении до штуцера как в рабочей точке
     wh = res['wellhead']
-    q_ref = (op or op_free or {}).get('q_liq') or 0.5 * q_aof
-    p_u = wh['p_wh'] if (c.choke_d > 0 and op) else (dict(zip([r['d'] for r in reg], reg))[float(d_show)]['p_wh'] or c.p_wh)
-    f_ref = _tub_feed(c, q_ref, op or op_free)
-    t_ref = (op or op_free or {}).get('t_wh', c.t_wh_set) if c.t_model == 1 else c.t_wh_set
-    ch = choke_mod.Choke(f_ref.clone(), d_show, CHOKE_PIPE_MM)
-    char = {'p_u': float(p_u), 'd': d_show, 'ratio': [], 'q': []}
-    for k in range(0, 41):
-        rr = 1.0 - 0.025 * k
-        try:
-            char['q'].append(float(ch.q_liq(p_u, max(rr, 0.0) * p_u, t_ref)))
-            char['ratio'].append(rr)
-        except Exception:
-            pass
-    char.update({'ratio_crit': float(ch.p_ratio_crit), 'q_max': float(ch.q_liq_max), 'v_sonic': float(ch.sonic_vel_msec)})
+    char = None
+    if d_show:
+        q_ref = (op or op_free or {}).get('q_liq') or 0.5 * q_aof
+        p_u = wh['p_wh'] if (c.choke_d > 0 and op) else c.p_wh if equiv else (dict(zip([r['d'] for r in reg], reg))[float(d_show)]['p_wh'] or c.p_wh)
+        f_ref = _tub_feed(c, q_ref, op or op_free)
+        t_ref = (op or op_free or {}).get('t_wh', c.t_wh_set) if c.t_model == 1 else c.t_wh_set
+        ch = choke_mod.Choke(f_ref.clone(), d_show, CHOKE_PIPE_MM)
+        char = {'p_u': float(p_u), 'd': d_show, 'ratio': [], 'q': []}
+        for k in range(0, 41):
+            rr = 1.0 - 0.025 * k
+            try:
+                char['q'].append(float(ch.q_liq(p_u, max(rr, 0.0) * p_u, t_ref)))
+                char['ratio'].append(rr)
+            except Exception:
+                pass
+        char.update({'ratio_crit': float(ch.p_ratio_crit), 'q_max': float(ch.q_liq_max), 'v_sonic': float(ch.sonic_vel_msec)})
     out = {
-        'mode': 'choke', 'case': c.to_dict(), 'lift': c.lift, 'op': op, 'wellhead': wh, 'fluid': res['fluid'], 'q_aof': q_aof,
+        'mode': 'choke', 'case': c.to_dict(), 'lift': c.lift, 'op': op, 'wellhead': wh, 'fluid': res['fluid'], 'q_aof': q_aof, 'equiv': equiv,
         'free': None if op_free is None else {'q_liq': op_free['q_liq'], 'p_wf': op_free['p_wf']},
         'q': qs, 'avail': avail, 'curves': curves, 'reg': reg, 'char': char, 'd_show': d_show,
         'ipr': res['curves']['ipr_full'], 'vlp': {'q': res['curves']['q'], 'p': res['curves']['vlp']},
@@ -2965,7 +3054,22 @@ def _messages_choke(c: Case, r: dict) -> list:
     op, wh, fr = r['op'], r['wellhead'], r['free']
     if c.choke_d <= 0:
         add('info', f'Штуцер не установлен: давление на устье задано числом ({c.p_wh:.0f} атм). Включите штуцер слева (метка под «Диаметр штуцера»), '
-                    f'и устьевое давление будет считаться от линейного. Кривые ниже показаны для штуцера {r["d_show"]:g} мм.')
+                    'и устьевое давление будет считаться от линейного.')
+        eq = r.get('equiv')
+        if eq:
+            add('info', f'Заданные {c.p_wh:.0f} атм на устье при линейном давлении {c.p_line:.0f} атм соответствуют штуцеру {r["d_show"]:.1f} мм '
+                        f'(истечение {"критическое" if eq["critical"] else "докритическое"}). Выделенная кривая на узле устья, отметка на графике диаметров '
+                        'и характеристика построены для него. Без штуцера линейное давление в расчет режима не входит.')
+        elif op is None:
+            add('info', f'При заданных {c.p_wh:.0f} атм на устье скважина не работает: равноценный штуцер не определяется, характеристика не строится.')
+        elif c.p_wh > c.p_line + 0.05:
+            add('info', f'Давление на устье {c.p_wh:.0f} атм почти равно линейному {c.p_line:.0f} атм: такой перепад меньше, чем на штуцере 30 мм. '
+                        'Скважина работает практически прямо в линию.')
+        elif abs(c.p_wh - c.p_line) <= 0.05:
+            add('info', f'Давление на устье равно линейному ({c.p_line:.0f} атм): скважина работает прямо в линию.')
+        elif c.p_wh < c.p_line:
+            add('warn', f'Давление на устье {c.p_wh:.0f} атм ниже линейного {c.p_line:.0f} атм: в такую линию скважина работать не может. '
+                        'Без штуцера линейное давление в расчет режима не входит, проверьте оба значения.')
     elif op is None:
         add('bad', f'Со штуцером {c.choke_d:g} мм скважина не работает: давления на устье не хватает, чтобы продавить такой дебит через штуцер. '
                    'Попробуйте диаметр больше.')
@@ -3011,7 +3115,7 @@ def _temp_state(c: Case, pb: float) -> dict:
             out['h_lev'] = st['h_lev']
         else:
             h, t = [0.0, c.h_pump, c.h_pump, c.h_perf], [st['t_wh'], st['t_dis'], st['t_int'], c.t_res]
-            out['h_lev'] = min(c.h_pump, max(0.0, float(annulus(c, st['p_int'], q)['h_dyn'])))
+            out['h_lev'] = min(c.h_pump, max(0.0, float(annulus(c, st['p_int'], q, st['t_int'])['h_dyn'])))
     elif c.t_model == 1:
         tt = nat_heat(c, q)['tt']
         h, t = [float(v) for v in tt.l], [float(v) for v in tt.t]
@@ -3083,7 +3187,7 @@ def _jt_txt(c: Case, hot: dict) -> str:
     """Начало фразы про путь тепла: что происходит с температурой в пласте."""
     d = hot['t_wf'] - c.t_res
     if abs(d) < 0.05:
-        return 'в пласте температура потока не меняется, '
+        return 'в пласте температура флюида не меняется, '
     return (f'на пути по пласту (депрессия {c.p_res - hot["p_wf"]:.0f} атм) поток {"греется" if d > 0 else "остывает"} на {_ru(abs(d), 1)} °C '
             f'(эффект Джоуля-Томсона: {"жидкость при падении давления греется" if d > 0 else "свободный газ при расширении охлаждается"}), ')
 
@@ -3099,11 +3203,11 @@ def _messages_temp(c: Case, r: dict) -> list:
                   + ' График «от дебита» показывает, какой была бы температура на устье.'})
     elif c.t_model == 2:
         if esp and geo['ok']:
-            txt = (f'Сейчас стенд считает по геотерме: ниже насоса температура потока равна температуре породы, выше насоса '
+            txt = (f'Сейчас стенд считает по геотерме: ниже насоса температура флюида равна температуре породы, выше насоса '
                    f'к ней прибавлен нагрев в насосе ({_ru(geo["t_dis"] - geo["t_int"])} °C). На устье {geo["t_wh"]:.0f} °C при температуре породы '
                    f'у поверхности {c.t_amb:.0f} °C. Допущение: теплообмена с породой нет, нагрев в насосе до устья не рассеивается.')
         else:
-            txt = (f'Сейчас стенд считает по геотерме: температура потока на каждой глубине равна температуре породы, на устье {c.t_amb:.0f} °C. '
+            txt = (f'Сейчас стенд считает по геотерме: температура флюида на каждой глубине равна температуре породы, на устье {c.t_amb:.0f} °C. '
                    'Это предел при дебите, стремящемся к нулю: длина релаксации много меньше глубины скважины.')
         if hot['ok'] and geo['ok']:
             txt += (f' По расчету теплообмена на устье было бы {hot["t_wh"]:.0f} °C, а дебит {_ru(hot["q"])} м³/сут вместо {_ru(geo["q"])}.')
@@ -3121,7 +3225,7 @@ def _messages_temp(c: Case, r: dict) -> list:
             txt += f' По расчету теплообмена скважина работала бы: {_ru(hot["q"])} м³/сут, на устье {hot["t_wh"]:.0f} °C.'
         m.append({'level': 'info', 'text': txt})
     else:
-        txt = (f'Температура потока считается по теплообмену с породой. Порода у поверхности {c.t_amb:.0f} °C, пласт {c.t_res:.0f} °C, '
+        txt = (f'Температура флюида считается по теплообмену с породой. Порода у поверхности {c.t_amb:.0f} °C, пласт {c.t_res:.0f} °C, '
                f'скважина работает {str(round(c.t_days, 1)).rstrip("0").rstrip(".").replace(".", DEC)} сут.')
         if hot['ok']:
             txt += f' На устье получилось {hot["t_wh"]:.0f} °C.'
@@ -3149,7 +3253,7 @@ def _messages_temp(c: Case, r: dict) -> list:
                       'Затруб фонтанной скважины считается заполненным газом: он изолирует НКТ.'})
     rx = r.get('relax')
     if rx:
-        m.append({'level': 'info', 'text': f'Длина релаксации (на ней разница температур потока и породы падает в 2.7 раза) при этом дебите: '
+        m.append({'level': 'info', 'text': f'Длина релаксации (на ней разница температур флюида и породы падает в 2.7 раза) при этом дебите: '
                   f'{rx["gas"]:.0f} м, если в затрубе газ, и {rx["liq"]:.0f} м, если жидкость. Она пропорциональна массовому расходу '
                   f'({_ru(rx["w"], 2)} кг/с): больше дебит, горячее устье.'})
     bq = r['by_q']
@@ -3172,7 +3276,7 @@ def _messages_temp(c: Case, r: dict) -> list:
 
 
 # --------------------------------------------------------------------------------------
-# Вкладка «Флюид», вид «По пути потока»: свойства потока в узлах скважины
+# Вкладка «Флюид», вид «По пути системы»: свойства потока в узлах скважины
 # --------------------------------------------------------------------------------------
 def _path_state(c: Case, f: Feed, p: float, t: float, flow: bool) -> dict:
     """Свойства потока f при давлении p и температуре t. flow=False: расходов нет (скважина не работает)."""

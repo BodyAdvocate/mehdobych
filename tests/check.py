@@ -702,7 +702,7 @@ _re = E.calc_temp(E.Case(lift='esp', t_model=2, t_amb=12.0))['variants'][1]
 _rge = E.calc_temp(E.Case(lift='esp', t_model=2, t_amb=12.0)); _mge = ' '.join(m['text'] for m in _rge['messages']); _vge = _rge['variants'][1]
 check('по геотерме с ЭЦН: пояснение и подпись карточки называют температуру на устье с нагревом в насосе, а не температуру породы',
       _vge['ok'] and _vge['t_wh'] > 12.5 and f'На устье {_vge["t_wh"]:.0f} °C при температуре породы у поверхности 12 °C' in _mge and 'на устье 12 °C' not in _mge
-      and 'на устье 12 °C' in ' '.join(m['text'] for m in _rg['messages']) and 'остыл до породы' not in _src_app_t and "pumpOn ? 'порода + нагрев в насосе' : 'T потока = T породы'" in _src_app_t,
+      and 'на устье 12 °C' in ' '.join(m['text'] for m in _rg['messages']) and 'остыл до породы' not in _src_app_t and "pumpOn ? 'порода + нагрев в насосе' : 'T флюида = T породы'" in _src_app_t,
       f'на устье {_vge["t_wh"]:.1f} °C, нагрев в насосе {_vge["t_dis"] - _vge["t_int"]:.1f} °C')
 check('по геотерме с ЭЦН: выше насоса геотерма плюс нагрев в насосе', _re['ok'] and abs(_re['t_wh'] - (12.0 + _re['t_dis'] - E.Case(t_amb=12.0, t_model=2).t_at(E.Case().h_pump))) < 0.05,
       f"устье {_re['t_wh']:.1f} °C")
@@ -762,7 +762,7 @@ for pr in E.PRESETS:
 # Интерфейс: вся палитра в одном файле, шесть размеров шрифта
 # --------------------------------------------------------------------------------------
 import os as _os, re as _re
-print('\nФлюид по пути потока')
+print('\nФлюид по пути системы')
 cp = E.Case.from_dict(dict(REF_PRESETS[1]['case'], lift='esp'))
 rp_ = E.calc_path(cp); ce = E.calc(cp); P = {x['id']: x for x in rp_['points']}
 check('точки пути совпадают с рабочей точкой стенда: дебит, давления на забое, приеме и выкиде',
@@ -793,7 +793,7 @@ check('переключатель выключен: ответ по флюиду
 check('пластовый флюид в режиме сравнения: те же кривые, что без переключателя', _d(_cm['orig']['curves']) == _d(_pl['curves']) and _d(_cm['summary']) == _d(_pl['summary'])
       and _d(_cm['orig']['res']) == _d(_pl['curves'][0]))
 _c = _cm['comp']; _s1 = _c['summary']
-check('состав после сепарации: газовый фактор тот же, что в строке «вход в насос» таблицы по пути потока',
+check('состав после сепарации: газовый фактор тот же, что в строке «вход в насос» таблицы по пути системы',
       _c['on'] and abs(_c['rp1'] - _pp['pin']['rp']) < 1e-6 and abs(_c['p_int'] - _pp['int']['p']) < 0.05, f"{_c['rp1']:.1f} м3/м3 вместо {_c['rp0']:.0f}")
 check('после сепарации газа, давления насыщения и объемного коэффициента меньше, вязкость при Pнас больше',
       _c['rp1'] < _c['rp0'] and _c['pb1'] < _c['pb0'] and _s1['bob'] < _pl['summary']['bob'] and _s1['muob'] > _pl['summary']['muob'],
@@ -1008,14 +1008,92 @@ _mg9 = ' '.join(m['text'] for m in E.calc_temp(E.Case(lift='esp', t_model=2))['m
 _vg9 = E.calc_temp(E.Case(lift='natural', t_model=2))['variants']
 check('линейная модель и геотерма: температура на забое равна пластовой; забой расчетной модели и графики «от дебита» и «прогрев» показаны только вместе с расчетной моделью',
       abs(_vg9[0]['t_wf'] - E.Case().t_res) < 1e-9 and abs(_vg9[1]['t_wf'] - E.Case().t_res) < 1e-9 and abs(_vg9[2]['t_wf'] - E.Case().t_res) > 0.5
-      and 'const jt = shown(hot) &&' in _w8['app.js'] and 'const calcOn = r.model === 1 || all' in _w8['app.js'] and "if (!calcOn) noCalc($('#ch-t-q')" in _w8['app.js']
-      and "if (!calcOn) noCalc($('#ch-t-warm')" in _w8['app.js'] and 'Температура потока на устье от дебита' in _w8['index.html']
+      and 'const jt = shown(hot) &&' in _w8['app.js'] and 'const peekable = r.model !== 1 && !all' in _w8['app.js'] and "if (!onQ) noCalc($('#ch-t-q'), 'q'," in _w8['app.js']
+      and "if (!onW) noCalc($('#ch-t-warm'), 'warm'," in _w8['app.js'] and 'state.tempPeek[key] = true; renderTemp();' in _w8['app.js'] and 'state.tempAll = true' not in _w8['app.js']
+      and "legendLink: peekHide('q')" in _w8['app.js'] and "legendLink: peekHide('warm')" in _w8['app.js'] and 'if (cfg.legendLink) {' in _w8['chart.js'] and 'Температура флюида на устье от дебита' in _w8['index.html']
       and 'По расчетной модели в диапазоне дебитов скважины' in _mg9 and 'на графике температура' not in _mg9,
       f'забой: линейная {_vg9[0]["t_wf"]:.1f}, геотерма {_vg9[1]["t_wf"]:.1f}, расчетная {_vg9[2]["t_wf"]:.1f} °C')
 check('окно ниже нужной высоты: блок графиков получает высоту видимой области, привязки прокрутки нет',
       'const fitH = Math.max(avail, Math.min(need, Math.max(560, main.clientHeight)));' in _w8['app.js'] and "rowPlan(page, ch, two ? 0 : fitH);" in _w8['app.js']
       and 'scroll-snap' not in _w8['style.css'] and 'Хасан-Кабир, как в Unifloc VBA</span>' in _w8['index.html']
       and "tile: 'ЭЦН'" in _w8['app.js'] and 'Насос ЭЦН' not in _w8['app.js'])
+check('значок вкладки браузера: под знаком светлая подложка, знак читается на темной полосе вкладок',
+      '<rect x="1" y="4" width="46" height="46" rx="11" fill="${v(\'--panel\')}"/>' in _w8['app.js'] and 'viewBox="1 4 46 46"' in _w8['app.js'])
+_lv10 = {}
+for _p10 in E.PRESETS:
+    _c10 = E.Case.from_dict(dict(_p10['case'], lift='esp')); _o10 = AN.calc_annulus(_c10)['op']
+    _lv10[_p10['id']] = (_o10['h_dyn'], _c10.h_pump, _o10['state'])
+_cy10 = next(p for p in E.PRESETS if p['id'] == 'young')['case']
+check('в каждом примере с насосом есть динамический уровень: ниже устья не меньше чем на 100 м, насос под уровнем не меньше чем на 100 м',
+      all(st == 'ok' and 100.0 <= h <= hp - 100.0 for h, hp, st in _lv10.values())
+      and abs(E.calc(E.Case.from_dict(dict(_cy10, lift='natural')))['op']['q_liq'] - E.calc(E.Case.from_dict(dict(_cy10, lift='natural', p_cas=10)))['op']['q_liq']) < 1e-9,
+      ', '.join(f'{k} {v[0]:.0f} м' for k, v in _lv10.items()))
+_dl10 = {}
+for _p10 in E.PRESETS:
+    for _tm10 in (0, 1, 2):
+        _c10 = E.Case.from_dict(dict(_p10['case'], lift='esp', t_model=_tm10))
+        _dl10[(_p10['id'], _tm10)] = abs(E.calc(_c10)['op']['h_dyn'] - AN.calc_annulus(_c10)['op']['h_dyn'])
+check('уровень на вкладках «Насос (ЭЦН)» и «Затруб» один и тот же при любой модели температуры: расхождение меньше 2 м по всем примерам',
+      max(_dl10.values()) < 2.0, 'наибольшее расхождение %.1f м (%s, модель температуры %d)' % ((max(_dl10.values()),) + max(_dl10, key=_dl10.get)))
+_css10 = _w8['style.css']
+check('телефон: двойное касание не увеличивает страницу, поля и списки со шрифтом 16 px, восемь видов «Разбора режима» в две строки',
+      'html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: manipulation; }' in _css10
+      and '@media (pointer: coarse) and (max-width: 1099px) { select, input.num, textarea { font-size: 16px; } }' in _css10
+      and '#prof-view { display: grid; grid-template-columns: repeat(4, auto); width: 100%; }' in _css10
+      and '.strip-text.right { margin-left: 0; flex: 1 0 100%; max-width: none; white-space: normal; }' in _css10
+      and 'maximum-scale' not in _w8['index.html'] and 'user-scalable' not in _w8['index.html'])
+_cg10 = E.Case.from_dict(dict(next(p for p in E.PRESETS if p['id'] == 'gassy')['case'], lift='natural'))
+_rc10 = E.calc_choke(_cg10)
+_eq10 = _rc10['equiv']
+_rc11 = E.calc_choke(E.Case.from_dict(dict(_cg10.to_dict(), choke_d=_eq10['d']))) if _eq10 else None
+_rn10 = E.calc_choke(E.Case.from_dict(dict(_cg10.to_dict(), p_wh=_cg10.p_line)))   # устье в линию: равноценного штуцера нет
+check('штуцер выключен: заданному давлению на устье сопоставлен равноценный штуцер (при линейном давлении дает тот же режим), графики вкладки построены для него, без него условный диаметр не подставляется; кривая «в линию» на графике забоя только со штуцером',
+      _eq10 is not None and _rc11['op'] is not None and abs(_rc11['op']['q_liq'] - _rc10['op']['q_liq']) < 0.3
+      and abs(_rc11['wellhead']['p_wh'] - _cg10.p_wh) < 0.2 and _rc11['equiv'] is None
+      and any('соответствуют штуцеру' in m['text'] for m in _rc10['messages'])
+      and abs(_rc10['d_show'] - round(_eq10['d'], 1)) < 1e-9 and abs(_rc10['char']['p_u'] - _cg10.p_wh) < 1e-9
+      and _rn10['d_show'] is None and _rn10['char'] is None and _rn10['equiv'] is None and len(_rn10['curves']) == len(E.CHOKE_SERIES)
+      and 'пример' not in ' '.join(m['text'] for m in _rn10['messages']) and "yColor: C.pump, y2Color: CHK" in _w8['app.js']
+      and "yColor: MOT, y2Color: C.pump" in _w8['app.js'] and "yColor: C.eff, y2Color: C.vlp" in _w8['app.js'] and 'ток (правая ось)' not in _w8['app.js']
+      and "name: `требуемое, Pуст ${fmt(c.p_wh)} атм`" in _w8['app.js'] and "'предел при Pуст = Pлин'" in _w8['app.js']
+      and "if (on) s.push({ name: 'отток без штуцера, в линию'" in _w8['app.js'] and "if (on && fr) mk.push(" in _w8['app.js']
+      and '<h2>Узловой анализ (устье)</h2>' in _w8['index.html'] and '<h2>Узловой анализ (забой)</h2>' in _w8['index.html']
+      and "name: 'располагаемое', color: C.ipr" in _w8['app.js'] and "name: 'кривая притока', color: C.ipr" in _w8['app.js']
+      and 'равноценный штуцер' in _w8['app.js'],
+      '' if not _eq10 else 'штуцер %.1f мм: %.1f м³/сут и %.1f атм на устье против %.1f и %.0f' % (
+          _eq10['d'], _rc11['op']['q_liq'], _rc11['wellhead']['p_wh'], _rc10['op']['q_liq'], _cg10.p_wh))
+_cj10 = _w8['chart.js']
+check('подписи опорных линий: вертикальные размещаются раньше горизонтальных, подпись горизонтальной линии не встает вплотную под подписью вертикальной и имеет место в середине',
+      'const vKeep = [];' in _cj10 and 0 < _cj10.find('for (const v of cfg.vlines || [])') < _cj10.find('for (const h of cfg.hlines || []) {\n      if (h.y == null')
+      and "[m.l + pw / 2, -5, 'middle']" in _cj10 and "'text-anchor': p[2] })), vKeep);" in _cj10
+      and '<h2>Давление по пути системы</h2>' in _w8['index.html'] and '<h2>Температура по пути системы</h2>' in _w8['index.html']
+      and '<h2>Флюид по пути системы<small>' in _w8['app.js'] and 'по пути потока' not in _w8['index.html'].lower())
+_pp10 = {p['id']: E.Case.from_dict(p['case']) for p in E.PRESETS}
+_win_ok, _win_txt = True, []
+for _id10, _kw10 in (('young', {}), ('watered', {}), ('gassy', {}), ('gassy', {'gas_sep': 0}), ('low', {}), ('big', {})):
+    _c10 = E.Case.from_dict(dict(_pp10[_id10].to_dict(), **_kw10))
+    _r10 = E.calc_esp(_c10, with_profile=False)
+    _w10, _o10, _ps10 = _r10['pwf_window'], _r10['op'], _r10['passport']
+    _in_zone = _o10 is not None and _o10['zone'] == 'ok' and _o10['gas_pump'] <= _r10['gas_limit']
+    _inside = _w10 is not None and _o10 is not None and _w10['p_lo'] - 0.5 <= _o10['p_wf'] <= _w10['p_hi'] + 0.5
+    _len10 = {len(v) for k, v in _r10['curves'].items() if isinstance(v, list)}
+    _tl10 = _r10['tail']
+    _win_ok = (_win_ok and _w10 is not None and _w10['p_lo'] < _w10['p_hi'] and _in_zone == _inside and len(_len10) == 1
+               and len({len(v) for v in _tl10.values()}) == 1 and all(a > b for a, b in zip(_tl10['ipr'], _tl10['ipr'][1:]))
+               and (not _tl10['q'] or _tl10['q'][0] > max(q for q, v in zip(_r10['curves']['q'], _r10['curves']['q_mix']) if v is not None)))
+    _win_txt.append('%s%s: %.0f...%.0f атм, рабочая точка %.0f атм %s' % (_id10, ' без ГС' if _kw10 else '', _w10['p_lo'], _w10['p_hi'], _o10['p_wf'],
+                                                                        'в окне' if _inside else 'вне окна') if _w10 and _o10 else _id10 + ': нет')
+check('область работы ЭЦН по забойному давлению: рабочая точка лежит в окне тогда и только тогда, когда насос в рабочей зоне и газа на входе не больше предела; '
+      'хвост кривых продолжает сетку дебитов вниз по давлению',
+      _win_ok and "seg('esp-qx'" in _w8['app.js'] and "label: `область работы ЭЦН: ${fmt(w.p_lo)}...${fmt(w.p_hi)} атм`" in _w8['app.js']
+      and 'id="esp-qx"' in _w8['index.html'], '; '.join(_win_txt))
+check('названия: «Узловой анализ (забой)» на вкладках скважины и насоса, кривые притока и оттока, «по пути системы», «температура флюида»',
+      _w8['index.html'].count('<h2>Узловой анализ (забой)</h2>') == 3 and 'Узловой анализ на забое' not in _w8['index.html']
+      and _w8['app.js'].count("name: 'кривая притока'") == 4 and "name: 'кривая оттока без насоса'" in _w8['app.js'] and "name: 'кривая оттока с ЭЦН'" in _w8['app.js']
+      and 'IPR: приток' not in _w8['app.js'] and 'VLP без насоса' not in _w8['app.js'] and 'VLP: что нужно лифту' not in _w8['app.js']
+      and 'data-v="path">По пути системы</button>' in _w8['index.html']
+      and 'емпература потока' not in _w8['app.js'] and 'емпература потока' not in _html8
+      and not any('емпература потока' in m['text'] for m in E.calc_temp(_pp10['young'])['messages']))
 _yo8 = []
 for _d8, _ds8, _fs8 in _os.walk(_root):
     _ds8[:] = [d for d in _ds8 if d not in ('vendor', '__pycache__', '.git', '.github')]

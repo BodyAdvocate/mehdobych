@@ -44,9 +44,11 @@ const state = {
   anim: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,   // движение потока на схеме скважины
   notes: true,  // правая колонка «Что происходит» и «Что попробовать»: показана или свернута в узкую полосу
   pvtComp: 0,   // вид «Кривые»: 0 = пластовый флюид, 1 = состав после сепарации на приеме ЭЦН
+  espQx: 'q',   // вкладка «Насос (ЭЦН)», карточка «Через насос»: расходы от дебита ('q') или от забойного давления ('p')
   tempAll: false,   // вкладка «Температура»: false = на графиках порода и выбранная модель, true = все три модели
+  tempPeek: { q: false, warm: false, model: null },   // графики расчетной модели, открытые кнопкой на карточке при другой выбранной модели; не сохраняется
   pvtV: 'curves',
-  pathK: 'gas',   // «По пути потока»: какое свойство на графике по узлам   // вкладка «Флюид»: кривые свойств или таблица «по пути потока»
+  pathK: 'gas',   // «По пути системы»: какое свойство на графике по узлам   // вкладка «Флюид»: кривые свойств или таблица «по пути системы»
   profV: 'p',   // вкладка «Разбор режима», вид «По глубине»: какой график показан крупно ('all' = все шесть плиткой)
   sepV: { nat: 'cont', pkv: 20, gsx: 'q' },   // вид вкладки «Сепарация»: постоянный режим или ПКВ, ось характеристики газосепаратора
   bench: null,   // условия на приеме из последнего расчета стенда насоса: что задано, что взято из скважины
@@ -840,7 +842,7 @@ const PATH_PROPS = [
   { k: 'gas', n: 'Свободный газ', u: '% объема', f: v => v * 100 }, { k: 'pb', n: 'Pнас', u: 'атм' }, { k: 'rho', n: 'Плотность смеси', u: 'кг/м³' },
   { k: 'mu_o', n: 'Вязкость нефти', u: 'сП', log: true }, { k: 'q_mix', n: 'Расход смеси', u: 'м³/сут' }];
 function setPvtV(v) { state.pvtV = v === 'path' ? 'path' : 'curves'; state.dirty.pvt = true; save(); recalc(); }
-/* Вид «По пути потока»: свойства потока в узлах скважины. Возвращает true, если показан он, а не кривые */
+/* Вид «По пути системы»: свойства потока в узлах скважины. Возвращает true, если показан он, а не кривые */
 function renderPvtPath() {
   const path = state.pvtV === 'path', host = $('#pvt-path');
   $('#pvt-charts').classList.toggle('hidden', path);
@@ -850,7 +852,7 @@ function renderPvtPath() {
   if (!r || r.lift !== state.wellMode) { if (!busy) { state.dirty.pvt = true; recalc(); } return true; }
   const dv = v => v < 10 ? 2 : v < 100 ? 1 : 0;
   const cols = [
-    { k: 'p', n: 'P', u: 'атм', d: 0, t: 'Давление' }, { k: 't', n: 'T', u: '°C', d: 0, t: 'Температура потока' },
+    { k: 'p', n: 'P', u: 'атм', d: 0, t: 'Давление' }, { k: 't', n: 'T', u: '°C', d: 0, t: 'Температура флюида' },
     { k: 'rp', n: 'Газовый фактор', u: 'м³/м³', d: 0, t: 'Сколько газа приходится на кубометр нефти в этом потоке' },
     { k: 'pb', n: 'Pнас', u: 'атм', d: 0, t: 'Давление насыщения этого потока при местной температуре' },
     { k: 'rs', n: 'Растворено', u: 'м³/м³', d: 0, t: 'Сколько газа растворено в нефти в этой точке' },
@@ -868,7 +870,7 @@ function renderPvtPath() {
     }).join('') + '</tr>';
   }
   const two = r.points.some(p => p.feed === 1);
-  let h = `<div class="card scroll"><div class="card-head"><h2>Флюид по пути потока<small>${r.ok ? `дебит жидкости ${fmt(r.q)} м³/сут` : 'скважина не работает'}</small></h2>` +
+  let h = `<div class="card scroll"><div class="card-head"><h2>Флюид по пути системы<small>${r.ok ? `дебит жидкости ${fmt(r.q)} м³/сут` : 'скважина не работает'}</small></h2>` +
     `<div class="pp-lg"><span><i></i>пластовый флюид</span>${two ? '<span><i class="f1"></i>после сепарации на приеме</span>' : ''}</div></div>` +
     `<table class="pp"><thead><tr><th scope="col">Точка</th>${cols.map(c => `<th scope="col"${c.t ? ` title="${c.t}"` : ''}>${c.n}<small>${c.u}</small></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
   const s = r.sep;
@@ -990,9 +992,9 @@ function renderPvt() {
 
   const mPa = v => v * 1000;
   Chart.draw($('#ch-pvt-z'), Object.assign({}, common, lgd([{ name: 'z-фактор', color: C.ink }, { name: `вязкость (правая ось): ${endsText}`, color: C.ink, dash: '6 4' }]), {
-    series: ser('z', GASC, { name: 'z' }).concat(sec('mu_g', C.eff, 'вязкость (правая ось)', { short: 'вязкость', unit: 'мкПа·с', axis: 'y2', f: mPa, dash: '6 4' })),
+    series: ser('z', GASC, { name: 'z' }).concat(sec('mu_g', C.eff, range ? 'вязкость (правая ось)' : 'вязкость', { short: 'вязкость', unit: 'мкПа·с', axis: 'y2', f: mPa, dash: '6 4' })),
     yMin: Math.floor(low('z') * 10) / 10, yMax: Math.max(1.05, Math.ceil(top('z') * 20) / 20), y2Min: 0, y2Max: Math.ceil(top('mu_g', mPa, endList) / 10) * 10,
-    yLabel: 'z-фактор', y2Label: 'Вязкость газа, мкПа·с' }));
+    yLabel: 'z-фактор', y2Label: 'Вязкость газа, мкПа·с' }, range ? {} : { y2Color: C.eff }));
 
   const pc = x => x * 100, lim = r.gas_limit * 100;
   const gm = range ? cs.filter(cu => cu.p_gas_limit != null).map(cu => ({ x: cu.p_gas_limit, y: lim, color: tempColor(cs.indexOf(cu), N), r: 3.6 }))
@@ -1025,8 +1027,8 @@ function renderNatural() {
     s.push({ name: 'база', color: C.base, dash: '6 4', width: 1.8, x: b.curves.ipr_full.q, y: b.curves.ipr_full.p, hover: false });
     s.push({ name: 'база', legend: false, color: C.base, dash: '6 4', width: 1.8, x: b.curves.q, y: b.curves.vlp, hover: false });
   }
-  s.push({ name: 'IPR: что дает пласт', color: C.ipr, x: cu.ipr_full.q, y: cu.ipr_full.p });
-  s.push({ name: 'VLP: что нужно лифту', color: C.vlp, x: cu.q, y: cu.vlp });
+  s.push({ name: 'кривая притока', color: C.ipr, x: cu.ipr_full.q, y: cu.ipr_full.p });
+  s.push({ name: 'кривая оттока', color: C.vlp, x: cu.q, y: cu.vlp });
   layoutMode();
   const pMax = Math.max(r.case.p_res, b ? b.case.p_res : 0);
   const vMax = Math.max(...cu.vlp.filter(v => v != null));
@@ -1278,7 +1280,7 @@ function renderBench() {
   s.push({ name: 'давление', color: C.pump, x: nd.stage, y: nd.p, unit: 'атм' });
   s.push({ name: 'доля газа (правая ось)', color: GASC, dash: '6 4', width: 1.8, x: nd.stage, y: nd.gas.map(v => v * 100), unit: '%', axis: 'y2' });
   const last = nd.stage.length - 1;
-  Chart.draw($('#ch-b-st'), { height: CH(300), series: s, xMin: 0, xMax: Math.max(c.stages, bn ? bn.stage[bn.stage.length - 1] : 0), yMin: Math.min(0, Math.floor(Math.min(...nd.p) / 10) * 10), yMax: pTop * 1.12,
+  Chart.draw($('#ch-b-st'), { height: CH(300), series: s, yColor: C.pump, xMin: 0, xMax: Math.max(c.stages, bn ? bn.stage[bn.stage.length - 1] : 0), yMin: Math.min(0, Math.floor(Math.min(...nd.p) / 10) * 10), yMax: pTop * 1.12,
     y2Min: 0, y2Max: gTop, xLabel: 'Номер ступени (от приема к выкиду)', yLabel: 'Давление, атм', y2Label: 'Доля газа, %', xName: 'Ступень', xUnit: '', yUnit: 'атм',
     markers: [{ x: 0, y: nd.p[0], color: C.pump, r: 4, note: `прием ${fmt(nd.p[0])}` }, { x: nd.stage[last], y: nd.p[last], color: lk ? HOT : C.pump, r: 4, note: lk ? 'давление упало до нуля' : `выкид ${fmt(nd.p[last])}`, noteColor: lk ? HOT : C.pump }] });
 
@@ -1310,8 +1312,8 @@ function renderBench() {
   // там, где насос не добавляет давление, модель мощность не считает: эти точки не рисуем
   const live = arr => arr.map((v, i) => r.mix.dp[i] > 0 ? v : null);
   s.push({ name: 'КПД на смеси', color: C.eff, x: q, y: live(r.mix.eff.map(pc)), unit: '%' });
-  s.push({ name: 'мощность на валу (правая ось)', color: C.vlp, width: 1.8, x: q, y: live(r.mix.power_kw), unit: 'кВт', axis: 'y2' });
-  Chart.draw($('#ch-b-eff'), Object.assign({}, common, { series: s, yMin: 0, yMax: Math.max(70, Math.ceil(Math.max(...r.water.eff) * 110 / 10) * 10), y2Min: 0, y2Max: pwTop,
+  s.push({ name: 'мощность на валу', color: C.vlp, width: 1.8, x: q, y: live(r.mix.power_kw), unit: 'кВт', axis: 'y2' });
+  Chart.draw($('#ch-b-eff'), Object.assign({}, common, { series: s, yColor: C.eff, y2Color: C.vlp, yMin: 0, yMax: Math.max(70, Math.ceil(Math.max(...r.water.eff) * 110 / 10) * 10), y2Min: 0, y2Max: pwTop,
     yLabel: 'КПД, %', y2Label: 'Мощность, кВт', yUnit: '%', markers: [{ x: op.q, y: op.eff * 100, color: C.ink, r: 4.5, label: `КПД ${fmt(op.eff * 100)}%` }] }));
 
   /* 6. напор ступени и поправка на газ вдоль насоса */
@@ -1319,7 +1321,7 @@ function renderBench() {
   s = bm ? [{ name: 'база', color: C.base, dash: '6 4', width: 1.8, x: bm.stage, y: bm.head, hover: false }] : [];
   s.push({ name: 'напор ступени', color: C.pump, x: md.stage, y: md.head, unit: 'м' });
   s.push({ name: 'множитель по газу (правая ось)', color: GASC, dash: '6 4', width: 1.8, x: md.stage, y: md.k.map(v => Math.max(v, -0.2)), axis: 'y2' });
-  Chart.draw($('#ch-b-head'), { height: CH(300), series: s, xMin: 0, xMax: c.stages, yMin: Math.min(0, Math.max(-0.25 * hTop, Math.min(...md.head))), yMax: hTop * 1.2, y2Min: -0.2, y2Max: 1.2,
+  Chart.draw($('#ch-b-head'), { height: CH(300), series: s, yColor: C.pump, xMin: 0, xMax: c.stages, yMin: Math.min(0, Math.max(-0.25 * hTop, Math.min(...md.head))), yMax: hTop * 1.2, y2Min: -0.2, y2Max: 1.2,
     xLabel: 'Номер ступени (от приема к выкиду)', yLabel: 'Напор ступени, м', y2Label: 'Множитель по газу', xName: 'Ступень', xUnit: '', yUnit: 'м',
     hlines: [{ y: 0, color: PAL.ink3 }] });
   renderMsgs($('#msg-bench'), r.messages);
@@ -1353,9 +1355,9 @@ function renderEsp() {
     s.push({ name: 'база', color: C.base, dash: '6 4', width: 1.8, x: b.curves.ipr_full.q, y: b.curves.ipr_full.p, hover: false });
     s.push({ name: 'база', legend: false, color: C.base, dash: '6 4', width: 1.8, x: b.curves.q, y: b.curves.vlp, hover: false });
   }
-  s.push({ name: 'IPR: приток', color: C.ipr, x: cu.ipr_full.q, y: cu.ipr_full.p });
-  s.push({ name: 'VLP без насоса', color: C.vlp, dash: '2 5', width: 2, x: cu.q, y: cu.vlp_nat });
-  s.push({ name: 'VLP с ЭЦН', color: C.pump, x: cu.q, y: cu.vlp });
+  s.push({ name: 'кривая притока', color: C.ipr, x: cu.ipr_full.q, y: cu.ipr_full.p });
+  s.push({ name: 'кривая оттока без насоса', color: C.vlp, dash: '2 5', width: 2, x: cu.q, y: cu.vlp_nat });
+  s.push({ name: 'кривая оттока с ЭЦН', color: C.pump, x: cu.q, y: cu.vlp });
   const pMax = Math.max(r.case.p_res, b ? b.case.p_res : 0);
   const xMax = Math.max(r.q_aof, b ? b.q_aof : 0) * 1.04;
   Chart.draw($('#ch-esp-nodal'), {
@@ -1383,8 +1385,28 @@ function renderEsp() {
   });
 
   // что идет через насос: жидкость на поверхности, она же в условиях приема, смесь с газом
-  const ps = r.passport;
-  Chart.draw($('#ch-esp-q'), {
+  const ps = r.passport, byP = state.espQx === 'p';
+  $$('#esp-qx button').forEach(x => x.classList.toggle('on', (x.dataset.v === 'p') === byP));
+  if (byP) {
+    /* те же расходы от забойного давления, вместе с кривой притока: зазор по горизонтали между притоком и смесью равен
+       объему свободного газа и приросту объема нефти в условиях приема. Хвост ниже последней точки сетки дебитов: r.tail */
+    const tl = r.tail || {}, has = cu.q.map((_, i) => i).filter(i => cu.q_mix[i] != null);   // точки сетки, где расчет прошел
+    const cat = k => has.map(i => cu[k][i]).concat(tl[k] || []), pw = cat('ipr'), w = r.pwf_window;
+    Chart.draw($('#ch-esp-q'), {
+      height: CH(), hover: 'y', xMin: 0, xMax: Math.max(ps.q_max * 1.3, op ? op.q_mix_before * 1.12 : 0), yMin: 0, yMax: r.case.p_res * 1.04,
+      bands: [{ x0: ps.q_opt_min, x1: ps.q_opt_max, color: C.pump, label: 'рабочая зона насоса' }],
+      ybands: w ? [{ y0: w.p_lo, y1: w.p_hi, color: PAL.ink3, label: `область работы ЭЦН: ${fmt(w.p_lo)}...${fmt(w.p_hi)} атм` }] : [],
+      series: [
+        { name: 'кривая притока', color: C.ipr, x: cu.ipr_full.q, y: cu.ipr_full.p, unit: 'м³/сут' },
+        { name: 'жидкость на приеме', color: C.base, dash: '6 4', width: 1.8, x: cat('q_liq_rc'), y: pw, unit: 'м³/сут' },
+        { name: 'смесь с газом до сепарации', color: C.pump, dash: '2 5', width: 2, x: cat('q_mix_before'), y: pw, unit: 'м³/сут' },
+        { name: 'смесь в насос', color: C.pump, x: cat('q_mix'), y: pw, unit: 'м³/сут' },
+      ],
+      xLabel: 'Дебит жидкости и расход в условиях приема, м³/сут', yLabel: 'Забойное давление, атм', yName: 'Pзаб', yUnit: 'атм', xUnit: 'м³/сут',
+      markers: op ? [{ x: op.q_liq, y: op.p_wf, color: C.ipr, r: 4.5 },
+        { x: op.q_mix, y: op.p_wf, color: C.ink, pulse: true, label: 'рабочая точка', note: `смесь ${fmt(op.q_mix)}` }] : [],
+    });
+  } else Chart.draw($('#ch-esp-q'), {
     height: CH(), xMin: 0, xMax, yMin: 0, yMax: Math.max(ps.q_max * 1.3, op ? op.q_mix_before * 1.12 : 0),
     ybands: [{ y0: ps.q_opt_min, y1: ps.q_opt_max, color: C.pump, label: 'рабочая зона насоса' }],
     hlines: [{ y: ps.q_max, color: PAL.bad, label: 'максимальная подача насоса' }],
@@ -1413,7 +1435,7 @@ function renderEsp() {
     mk.push({ x: op.q_mix_avg, y: op.head, color: C.ink, pulse: true, label: 'фактический напор' });
   }
   Chart.draw($('#ch-esp-pass'), {
-    height: CH(), series: pser, markers: mk, xMin: 0,
+    height: CH(), series: pser, y2Color: C.eff, markers: mk, xMin: 0,
     xMax: Math.max(ps.q_max, op ? Math.min(op.q_mix, ps.q_max * 1.4) : 0, Math.abs(r.case.freq - 50) > 0.2 ? ps.q50[ps.q50.length - 1] : 0) * 1.03,
     yMin: 0, y2Min: 0, y2Max: 100,
     bands: [{ x0: ps.q_opt_min, x1: ps.q_opt_max, color: C.pump, label: 'рабочая зона' }],
@@ -1457,8 +1479,8 @@ function renderMotor() {
   let s = b ? [{ name: 'база: ток', color: C.base, dash: '6 4', width: 1.8, x: b.by_load.load, y: b.by_load.i, hover: false, axis: 'y2' }] : [];
   s.push({ name: 'КПД', color: C.pump, x: L.load, y: L.eff.map(pc), unit: '%' });
   s.push({ name: 'cos φ × 100', color: C.eff, x: L.load, y: L.cos.map(pc), unit: '' });
-  s.push({ name: 'ток (правая ось)', color: MOT, x: L.load, y: L.i, unit: 'А', axis: 'y2' });
-  Chart.draw($('#ch-m-load'), { height: CH(300), series: s, xMin: 0, xMax: Math.max(140, Math.ceil(L.load[L.load.length - 1] / 20) * 20), yMin: 0, yMax: 100, y2Min: 0, y2Max: iTop,
+  s.push({ name: 'ток', color: MOT, x: L.load, y: L.i, unit: 'А', axis: 'y2' });
+  Chart.draw($('#ch-m-load'), { height: CH(300), series: s, y2Color: MOT, xMin: 0, xMax: Math.max(140, Math.ceil(L.load[L.load.length - 1] / 20) * 20), yMin: 0, yMax: 100, y2Min: 0, y2Max: iTop,
     xLabel: 'Загрузка двигателя, %', yLabel: 'КПД и cos φ, %', y2Label: 'Ток, А', xName: 'Загрузка', xUnit: '%', yUnit: '%',
     bands: [{ x0: 50, x1: 100, color: C.pump, label: 'рабочий диапазон' }],
     markers: [{ x: op.load * 100, y: op.eff * 100, color: C.ink, pulse: true, label: `загрузка ${fmt(op.load * 100)}%: ${fmt(op.i, 1)} А` }] });
@@ -1467,9 +1489,9 @@ function renderMotor() {
   const U = r.by_u, iMax = Math.max(...U.i, op.i, ...(b ? b.by_u.i : [0])), iMin = Math.min(...U.i);
   s = b ? [{ name: 'база', color: C.base, dash: '6 4', width: 1.8, x: b.by_u.u, y: b.by_u.i, hover: false }] : [];
   s.push({ name: 'ток', color: MOT, x: U.u, y: U.i, unit: 'А' });
-  s.push({ name: 'КПД двигателя (правая ось)', color: C.pump, dash: '6 4', width: 1.8, x: U.u, y: U.eff.map(pc), unit: '%', axis: 'y2' });
+  s.push({ name: 'КПД двигателя', color: C.pump, dash: '6 4', width: 1.8, x: U.u, y: U.eff.map(pc), unit: '%', axis: 'y2' });
   const kMin = U.i.indexOf(iMin);
-  Chart.draw($('#ch-m-u'), { height: CH(300), series: s, xMin: U.u[0], xMax: Math.max(U.u[U.u.length - 1], op.u_surf), yMin: Math.floor(iMin * 0.8), yMax: iMax * 1.1, y2Min: 40, y2Max: 100,
+  Chart.draw($('#ch-m-u'), { height: CH(300), series: s, yColor: MOT, y2Color: C.pump, xMin: U.u[0], xMax: Math.max(U.u[U.u.length - 1], op.u_surf), yMin: Math.floor(iMin * 0.8), yMax: iMax * 1.1, y2Min: 40, y2Max: 100,
     xLabel: 'Напряжение на устье, В', yLabel: 'Ток, А', y2Label: 'КПД, %', xName: 'U', xUnit: 'В', yUnit: 'А',
     vlines: [{ x: mt.u_surf_auto, color: PAL.ink3, label: 'под двигатель' }],
     markers: [{ x: U.u[kMin], y: iMin, color: MOT, r: 4, note: `минимум ${fmt(iMin, 1)} А` }, { x: op.u_surf, y: op.i, color: C.ink, pulse: true, label: `${fmt(op.u_surf)} В: ${fmt(op.i, 1)} А` }] });
@@ -1491,8 +1513,8 @@ function renderMotor() {
   const fin = a => a.filter(v => v != null);
   s = b ? [{ name: 'база', color: C.base, dash: '6 4', width: 1.8, x: b.by_q.q, y: b.by_q.load, hover: false }] : [];
   s.push({ name: 'загрузка', color: C.pump, x: Q.q, y: Q.load, unit: '%' });
-  s.push({ name: 'ток (правая ось)', color: MOT, x: Q.q, y: Q.i, unit: 'А', axis: 'y2' });
-  Chart.draw($('#ch-m-q'), { height: CH(300), series: s, xMin: 0, xMax: Math.max(r.q_top, b ? b.q_top : 0), yMin: 0, yMax: Math.max(120, Math.ceil(Math.max(...fin(Q.load), 0) / 20) * 20 + 10),
+  s.push({ name: 'ток', color: MOT, x: Q.q, y: Q.i, unit: 'А', axis: 'y2' });
+  Chart.draw($('#ch-m-q'), { height: CH(300), series: s, yColor: C.pump, y2Color: MOT, xMin: 0, xMax: Math.max(r.q_top, b ? b.q_top : 0), yMin: 0, yMax: Math.max(120, Math.ceil(Math.max(...fin(Q.load), 0) / 20) * 20 + 10),
     y2Min: 0, y2Max: Math.max(...fin(Q.i), mt.i_nom) * 1.2, xLabel: 'Дебит жидкости на поверхности, м³/сут', yLabel: 'Загрузка, %', y2Label: 'Ток, А', xName: 'Q', xUnit: 'м³/сут', yUnit: '%',
     bands: zone, hlines: [{ y: 100, color: HOT, label: 'номинал двигателя' }],
     markers: [{ x: op.q, y: op.load * 100, color: C.ink, pulse: true, label: `${fmt(op.load * 100)}%, ${fmt(op.i, 1)} А` }] });
@@ -1502,8 +1524,8 @@ function renderMotor() {
   s = b ? [{ name: 'база', color: C.base, dash: '6 4', width: 1.8, x: b.by_f.f, y: b.by_f.p_shaft, hover: false }] : [];
   s.push({ name: 'нужна насосу', color: C.vlp, x: F.f, y: F.p_shaft, unit: 'кВт' });
   s.push({ name: 'может двигатель', color: MOT, dash: '7 5', width: 1.8, x: F.f, y: F.p_avail, unit: 'кВт' });
-  s.push({ name: 'загрузка (правая ось)', color: C.pump, width: 1.8, x: F.f, y: F.load, unit: '%', axis: 'y2' });
-  Chart.draw($('#ch-m-f'), { height: CH(300), series: s, xMin: F.f[0], xMax: F.f[F.f.length - 1], yMin: 0, yMax: pTop, y2Min: 0, y2Max: Math.max(150, Math.ceil(Math.max(...fin(F.load), 0) / 50) * 50),
+  s.push({ name: 'загрузка', color: C.pump, width: 1.8, x: F.f, y: F.load, unit: '%', axis: 'y2' });
+  Chart.draw($('#ch-m-f'), { height: CH(300), series: s, y2Color: C.pump, xMin: F.f[0], xMax: F.f[F.f.length - 1], yMin: 0, yMax: pTop, y2Min: 0, y2Max: Math.max(150, Math.ceil(Math.max(...fin(F.load), 0) / 50) * 50),
     xLabel: 'Частота, Гц', yLabel: 'Мощность на валу, кВт', y2Label: 'Загрузка, %', xName: 'f', xUnit: 'Гц', yUnit: 'кВт',
     vlines: [{ x: op.freq, color: PAL.ink3, label: `сейчас ${fmt(op.freq, 1)} Гц` }] });
 
@@ -1618,14 +1640,14 @@ function renderTemp() {
   const c = r.case, esp = r.lift === 'esp', [lin, geo, hot] = r.variants, cur = r.model === 1 ? hot : r.model === 2 ? geo : lin, oth = r.model === 1 ? lin : hot;
   const names = ['линейная', 'расчетная', 'по геотерме'], col = [TLIN, TCALC, TGEO], W = m => (m === r.model ? 3 : 1.8);
   const v = (o, k) => (o && o.ok && o[k] != null ? o[k] : null);
-  let h = kpi('T на устье', v(cur, 't_wh'), '°C', 0, { cls: 'lead' + (cur.ok ? '' : ' bad'), sub: cur.ok ? (r.model === 1 ? 'расчет теплообмена' : r.model === 2 ? (esp ? 'порода + нагрев в насосе' : 'как порода у поверхности') : esp ? `задано ${fmt(c.t_wh)} + нагрев в насосе` : 'задано') : 'скважина не работает', title: 'Температура потока на устье по выбранной модели' });
+  let h = kpi('T на устье', v(cur, 't_wh'), '°C', 0, { cls: 'lead' + (cur.ok ? '' : ' bad'), sub: cur.ok ? (r.model === 1 ? 'расчет теплообмена' : r.model === 2 ? (esp ? 'порода + нагрев в насосе' : 'как порода у поверхности') : esp ? `задано ${fmt(c.t_wh)} + нагрев в насосе` : 'задано') : 'скважина не работает', title: 'Температура флюида на устье по выбранной модели' });
   h += kpi(r.model === 1 ? 'По линейной' : 'По расчетной', v(oth, 't_wh'), '°C', 0, { sub: oth.ok && cur.ok ? `разница ${fmt(Math.abs(oth.t_wh - cur.t_wh))} °C` : (oth.ok ? '' : 'точки нет'), title: 'Температура на устье по другой модели' });
   h += kpi('T пласта', c.t_res, '°C', 0, { sub: r.model === 1 && cur.ok ? `на забое ${fmt(cur.t_wf)} °C · ${fmt((c.t_res - c.t_amb) / c.h_perf * 100, 1)} °C/100 м` : `геотерма ${fmt((c.t_res - c.t_amb) / c.h_perf * 100, 1)} °C/100 м`, title: 'Пластовая температура задается (вкладка «Флюид» или группа «Пласт и устье»). Геотерма: от породы у поверхности до пласта' });
   h += kpi('T на приеме', esp ? v(cur, 't_int') : null, '°C', 0, { sub: esp ? (r.model === 1 ? 'расчет' : 'по прямой') : 'насоса нет' });
   h += kpi('Нагрев в насосе', esp && cur.ok ? cur.t_dis - cur.t_int : null, '°C', 1, { sub: esp && cur.ok ? `на выкиде ${fmt(cur.t_dis)} °C` : '', title: 'Потери насоса уходят в жидкость' });
   h += kpi('Потеряно до устья', hot.ok ? (esp ? hot.t_dis : hot.t_wf) - hot.t_wh : null, '°C', 0, { sub: 'по расчетной модели', title: esp ? 'От выкида насоса до устья' : 'От забоя до устья' });
   h += kpi('Дебит жидкости', v(cur, 'q'), 'м³/сут', 1, { sub: cur.ok && oth.ok ? `по другой модели ${fmt(oth.q, 1)}` : '', title: 'Рабочая точка скважины по выбранной модели температуры' });
-  h += kpi('Длина релаксации', r.relax ? (esp && hot.h_lev != null && hot.h_lev < 1 ? r.relax.liq : r.relax.gas) : null, 'м', 0, { sub: r.relax ? `расход ${fmt(r.relax.w, 2)} кг/с` : '', title: 'На такой длине разница температур потока и породы падает в 2.7 раза' });
+  h += kpi('Длина релаксации', r.relax ? (esp && hot.h_lev != null && hot.h_lev < 1 ? r.relax.liq : r.relax.gas) : null, 'м', 0, { sub: r.relax ? `расход ${fmt(r.relax.w, 2)} кг/с` : '', title: 'На такой длине разница температур флюида и породы падает в 2.7 раза' });
   $('#kpi-temp').innerHTML = h;
   $('#kpi-temp').classList.add('k8');
   for (const e of $$('#temp-mode button')) e.classList.toggle('on', e.dataset.mode === r.lift);
@@ -1637,7 +1659,7 @@ function renderTemp() {
   /* 1. температура по глубине */
   const hMax = c.h_perf, tTop = Math.ceil(Math.max(c.t_res, ...(hot.ok ? hot.prof.t : []), ...(lin.ok ? lin.prof.t : []), ...(geo.ok ? geo.prof.t : [])) * 1.08 / 10) * 10;
   let s = [{ name: 'порода', color: C.base, dash: '6 4', width: 1.8, x: r.rock.t, y: r.rock.h, unit: '°C' }];
-  for (const o of [lin, geo, hot]) if (shown(o)) s.push({ name: `поток, ${names[o.model]}`, color: col[o.model], width: W(o.model), x: o.prof.t, y: o.prof.h, unit: '°C' });
+  for (const o of [lin, geo, hot]) if (shown(o)) s.push({ name: `флюид, ${names[o.model]}`, color: col[o.model], width: W(o.model), x: o.prof.t, y: o.prof.h, unit: '°C' });
   const mk = [], hl = [];
   if (cur.ok) mk.push({ x: cur.t_wh, y: 0, color: col[r.model], pulse: true, label: `устье ${fmt(cur.t_wh)} °C` });
   // пласт и забой: в расчетной модели поток на депрессии меняет температуру, подпись одна на две точки
@@ -1659,26 +1681,32 @@ function renderTemp() {
   if (shown(geo) && esp) hl2.push({ y: geo.t_wh, color: TGEO, label: `по геотерме: ${fmt(geo.t_wh)} °C` });
   /* Зависимости от дебита и от времени работы есть только в расчетной модели. Если выбрана другая и на графиках показана только она,
      вместо кривых расчетной модели стоит пояснение: иначе график читается как свойство выбранной модели */
-  const calcOn = r.model === 1 || all, mName = r.model === 2 ? 'модели по геотерме' : 'линейной модели';
-  const noCalc = (host, text) => {
+  const mName = r.model === 2 ? 'модели по геотерме' : 'линейной модели';
+  /* Кнопка на карточке открывает график расчетной модели только в этой карточке и только до смены модели или перезагрузки:
+     переключатель «На графиках» она не трогает, в строке легенды графика появляется «скрыть» */
+  if (state.tempPeek.model !== r.model) state.tempPeek = { q: false, warm: false, model: r.model };
+  const peekable = r.model !== 1 && !all, onQ = !peekable || state.tempPeek.q, onW = !peekable || state.tempPeek.warm;
+  const noCalc = (host, key, text) => {
     host.className = 'ch placeholder';
     host.innerHTML = `<span>${text}</span><button type="button" class="linkbtn">Показать расчетную модель</button>`;
-    $('button', host).addEventListener('click', () => { state.tempAll = true; save(); renderTemp(); });
+    $('button', host).addEventListener('click', () => { state.tempPeek[key] = true; renderTemp(); });
   };
-  for (const id of ['ch-t-q', 'ch-t-warm']) if (calcOn) $('#' + id).className = 'ch';
-  if (!calcOn) noCalc($('#ch-t-q'), `В ${mName} теплообмен потока с породой не считается, зависимость температуры на устье от дебита не строится.${cur.ok ? ` На устье ${fmt(cur.t_wh)} °C${esp ? ', включая нагрев в насосе' : ''}.` : ''} Зависимость от дебита дает расчетная модель.`);
+  const peekHide = key => (peekable && state.tempPeek[key] ? { text: 'скрыть', title: 'Убрать график расчетной модели: выбрана другая модель', onClick: () => { state.tempPeek[key] = false; renderTemp(); } } : null);
+  if (onQ) $('#ch-t-q').className = 'ch';
+  if (onW) $('#ch-t-warm').className = 'ch';
+  if (!onQ) noCalc($('#ch-t-q'), 'q', `В ${mName} теплообмен потока с породой не считается, зависимость температуры на устье от дебита не строится.${cur.ok ? ` На устье ${fmt(cur.t_wh)} °C${esp ? ', включая нагрев в насосе' : ''}.` : ''} Зависимость от дебита дает расчетная модель.`);
   else Chart.draw($('#ch-t-q'), { height: CH(300), series: s, xMin: 0, xMax: r.q_aof, yMin: 0, yMax: Math.ceil(Math.max(c.t_res, ...tq) * 1.08 / 10) * 10,
-    xLabel: 'Дебит жидкости, м³/сут', yLabel: 'Температура, °C', xName: 'Q', xUnit: 'м³/сут', yUnit: '°C', hlines: hl2,
+    xLabel: 'Дебит жидкости, м³/сут', yLabel: 'Температура, °C', xName: 'Q', xUnit: 'м³/сут', yUnit: '°C', hlines: hl2, legendLink: peekHide('q'),
     markers: hot.ok ? [{ x: hot.q, y: hot.t_wh, color: TCALC, pulse: r.model === 1, label: `${fmt(hot.q, 1)} м³/сут: ${fmt(hot.t_wh)} °C` }] : [] });
 
   /* 3. модели рядом */
   const dTp = o => (esp && o.ok && o.t_dis != null && o.t_int != null ? o.t_dis - o.t_int : null);   // нагрев в насосе: в линейной модели и по геотерме он прибавлен к температуре выше насоса
   const pumpOn = dTp(geo) != null || dTp(lin) != null;
   // подпись в одну строку, полная формулировка в подсказке строки
-  const sub = [pumpOn ? 'задана + нагрев в насосе' : 'задана на устье', 'теплообмен с породой', pumpOn ? 'порода + нагрев в насосе' : 'T потока = T породы'];
+  const sub = [pumpOn ? 'задана + нагрев в насосе' : 'задана на устье', 'теплообмен с породой', pumpOn ? 'порода + нагрев в насосе' : 'T флюида = T породы'];
   const full = [`Линейная модель: на устье задано ${fmt(c.t_wh)} °C, между устьем и пластом прямая` + (dTp(lin) != null ? `; выше насоса к ней прибавлен нагрев в насосе ${fmt(dTp(lin), 1)} °C` : ''),
     'Расчетная модель: теплообмен потока с породой по Хасану-Кабиру, температура на устье зависит от дебита и времени работы',
-    'Модель по геотерме: температура потока равна температуре породы' + (dTp(geo) != null ? `; выше насоса к ней прибавлен нагрев в насосе ${fmt(dTp(geo), 1)} °C` : ' (предел при Q → 0)')];
+    'Модель по геотерме: температура флюида равна температуре породы' + (dTp(geo) != null ? `; выше насоса к ней прибавлен нагрев в насосе ${fmt(dTp(geo), 1)} °C` : ' (предел при Q → 0)')];
   $('#temp-models').innerHTML = `<div class="cab">${[lin, geo, hot].map(o => `<button type="button" class="cab-row tmp${o.model === r.model ? ' on' : ''}" data-m="${o.model}" aria-pressed="${o.model === r.model}" title="${full[o.model]}${o.ok ? `. Дебит ${fmt(o.q, 1)} м³/сут, забойное давление ${fmt(o.p_wf)} атм` : ''}. Щелчок: считать стенд по этой модели">
       <span class="cab-name">${names[o.model][0].toUpperCase() + names[o.model].slice(1)}</span>
       <span class="cab-val">${o.ok ? fmt(o.t_wh) + ' °C на устье' : 'рабочей точки нет'}</span>
@@ -1689,15 +1717,15 @@ function renderTemp() {
 
   /* 4. прогрев после запуска */
   const Wm = r.warm;
-  $('#temp-warm-note').textContent = !calcOn ? '' : Wm ? `дебит ${fmt(hot.q, 1)} м³/сут` : 'рабочей точки нет';
-  if (!calcOn) noCalc($('#ch-t-warm'), `В ${mName} температура на устье от времени работы не зависит. Прогрев породы вокруг ствола после запуска считает только расчетная модель.`);
+  $('#temp-warm-note').textContent = !onW ? '' : Wm ? `дебит ${fmt(hot.q, 1)} м³/сут` : 'рабочей точки нет';
+  if (!onW) noCalc($('#ch-t-warm'), 'warm', `В ${mName} температура на устье от времени работы не зависит. Прогрев породы вокруг ствола после запуска считает только расчетная модель.`);
   else if (Wm) {
     const tw = fin(Wm.t_wh), dMax = Wm.days[Wm.days.length - 1];
     const tNow = Wm.t_wh[Wm.days.findIndex(d => Math.abs(d - c.t_days) < 1e-9)];
-    Chart.draw($('#ch-t-warm'), { height: CH(300), series: [{ name: r.model !== 1 ? 'расчетная модель, на устье' : 'температура потока на устье', color: TCALC, width: W(1), x: Wm.days, y: Wm.t_wh, unit: '°C' }],
+    Chart.draw($('#ch-t-warm'), { height: CH(300), series: [{ name: r.model !== 1 ? 'расчетная модель, на устье' : 'температура флюида на устье', color: TCALC, width: W(1), x: Wm.days, y: Wm.t_wh, unit: '°C' }],
       xMin: 0, xMax: dMax, yMin: Math.floor(Math.min(c.t_amb, ...tw) / 10) * 10, yMax: Math.ceil(Math.max(...tw) * 1.1 / 10) * 10,
       xLabel: 'Время работы после запуска, сут', yLabel: 'Температура на устье, °C', xName: 't', xUnit: 'сут', yUnit: '°C',
-      hlines: [{ y: c.t_amb, color: C.base, label: 'порода у поверхности' }],
+      hlines: [{ y: c.t_amb, color: C.base, label: 'порода у поверхности' }], legendLink: peekHide('warm'),
       markers: tNow != null ? [{ x: c.t_days, y: tNow, color: TCALC, pulse: r.model === 1, label: `${fmt(c.t_days, 1)} сут: ${fmt(tNow)} °C` }] : [] });
   } else Chart.draw($('#ch-t-warm'), { height: CH(300), series: [], xMin: 0, xMax: 90, yMin: 0, yMax: 100, xLabel: 'Время работы после запуска, сут', yLabel: 'Температура на устье, °C' });
 
@@ -1715,7 +1743,7 @@ function renderTemp() {
   if (esp) rows = rj + rowt(C.vlp, `${from} → прием: по колонне`, o.ok ? t0 - o.t_int : null) + rowt(C.pump, 'насос: потери греют жидкость', o.ok ? o.t_int - o.t_dis : null)
     + rowt(col[r.model], 'выкид → устье: по НКТ', o.ok ? o.t_dis - o.t_wh : null);
   else rows = rj + rowt(col[r.model], `${from} → устье: по НКТ`, o.ok ? t0 - o.t_wh : null);
-  $('#temp-chain').innerHTML = `<div class="bal-row"><span>Температура потока, °C (${r.model === 2 ? 'модель по геотерме' : names[r.model] + ' модель'})</span></div><div class="bal-chain top">${chain}</div>
+  $('#temp-chain').innerHTML = `<div class="bal-row"><span>Температура флюида, °C (${r.model === 2 ? 'модель по геотерме' : names[r.model] + ' модель'})</span></div><div class="bal-chain top">${chain}</div>
     <div class="bal-row"><span>Где она меняется</span></div><ul class="bal-legend">${rows}</ul>
     <div class="bal-note">${o.ok ? 'минус: поток остывает, плюс: греется' : 'рабочей точки нет'}</div>`;
   renderMsgs($('#msg-temp'), r.messages);
@@ -1733,7 +1761,7 @@ function renderChoke() {
   h += kpi('Перепад на штуцере', on && op ? wh.dp : null, 'атм', 1, { cls: on && op && wh.critical ? 'warn' : '', sub: on && op ? (wh.critical ? 'критическое истечение' : 'докритическое') : '' });
   h += kpi('Диаметр', on ? c.choke_d : null, 'мм', 1, { sub: on ? 'труба 70 мм' : 'не установлен' });
   h += kpi('Забойное давление', op ? op.p_wf : null, 'атм', 0, { base: B('p_wf'), sub: op ? `депрессия ${fmt(c.p_res - op.p_wf)} атм` : '' });
-  h += kpi('Без штуцера', fr ? fr.q_liq : null, 'м³/сут', 1, { sub: `сразу в линию ${fmt(c.p_line)} атм`, title: 'Дебит, если на устье сразу линейное давление' });
+  h += kpi('Без штуцера', on && fr ? fr.q_liq : null, 'м³/сут', 1, { sub: on ? `сразу в линию ${fmt(c.p_line)} атм` : 'штуцера нет', title: 'Дебит, если на устье сразу линейное давление' });
   h += kpi('Штуцер снимает', (op && fr && on) ? Math.max(0, 1 - op.q_liq / fr.q_liq) * 100 : null, '%', 0, { sub: 'дебита', good: 'down' });
   $('#kpi-choke').innerHTML = h;
   $('#kpi-choke').classList.add('k8');
@@ -1745,12 +1773,17 @@ function renderChoke() {
   /* 1. узел на устье */
   const pTop = Math.max(...fin(r.avail), op ? wh.p_wh : 0, c.p_line * 2, c.p_wh) * 1.12;
   let s = b ? [{ name: 'база', color: C.base, dash: '6 4', width: 1.8, x: b.q, y: b.avail, hover: false }] : [];
-  s.push({ name: 'скважина доносит до устья', color: C.ipr, x: r.q, y: r.avail, unit: 'атм' });
+  /* подписи кривых короткие: что это давление на устье, сказано на оси.
+     узел на устье: к узлу поток приходит с располагаемым давлением (по IPR и лифту), от узла уходит через штуцер в линию (требуемое давление).
+     Без штуцера выделена кривая равноценного штуцера (r.equiv): того, который при линейном давлении дает заданное давление на устье */
+  const eqv = !on && r.equiv, dName = d => fmt(d, d % 1 ? 1 : 0);
+  s.push({ name: 'располагаемое', color: C.ipr, x: r.q, y: r.avail, unit: 'атм' });
+  if (!on) s.push({ name: `требуемое, Pуст ${fmt(c.p_wh)} атм`, color: C.vlp, width: 1.8, x: [0, r.q_aof], y: [c.p_wh, c.p_wh], unit: 'атм' });
   const shown = [4, 6, 8, 12, 20], tags = [];
   for (const cv of r.curves) {
     const cur = Math.abs(cv.d - dCur) < 1e-9;
-    if (!cur && !shown.includes(cv.d)) continue;
-    s.push({ name: `штуцер ${fmt(cv.d, cv.d % 1 ? 1 : 0)} мм`, color: cur ? CHK : PAL.plumSoft, width: cur ? 3 : 1.4, dash: cur && !on ? '7 5' : '', x: r.q, y: cv.p.map(v => v != null && v <= pTop * 1.3 ? v : null), unit: 'атм', legend: cur });
+    if (!cur && (!shown.includes(cv.d) || (eqv && Math.abs(cv.d - dCur) < 1.5))) continue;
+    s.push({ name: !cur ? `штуцер ${dName(cv.d)} мм` : on ? `требуемое, штуцер ${dName(cv.d)} мм` : `равноценный штуцер ${dName(cv.d)} мм`, color: cur ? CHK : PAL.plumSoft, width: cur ? 3 : 1.4, dash: cur && !on ? '7 5' : '', x: r.q, y: cv.p.map(v => v != null && v <= pTop * 1.3 ? v : null), unit: 'атм', legend: cur });
     if (!cur) {  // подпись диаметра у конца тонкой кривой
       let k = -1;
       cv.p.forEach((v, i) => { if (v != null && v <= pTop * 0.97) k = i; });
@@ -1758,7 +1791,6 @@ function renderChoke() {
     }
   }
   const hl = [{ y: c.p_line, color: PAL.ink3, label: `линия ${fmt(c.p_line)} атм` }];
-  if (!on) hl.push({ y: c.p_wh, color: C.vlp, label: `Pуст задано: ${fmt(c.p_wh)} атм` });
   Chart.draw($('#ch-c-node'), { height: CH(300), series: s, xMin: 0, xMax: r.q_aof, yMin: 0, yMax: pTop, xLabel: 'Дебит жидкости, м³/сут', yLabel: 'Давление на устье, атм',
     xName: 'Q', xUnit: 'м³/сут', yUnit: 'атм', hlines: hl,
     markers: tags.concat(op ? [{ x: op.q_liq, y: wh.p_wh, color: C.ink, pulse: true, drop: true, label: `${fmt(op.q_liq, 1)} м³/сут, ${fmt(wh.p_wh, 1)} атм` }] : []) });
@@ -1767,13 +1799,13 @@ function renderChoke() {
   const rg = r.reg.filter(x => x.q != null), qTop = Math.max(...rg.map(x => x.q), fr ? fr.q_liq : 0, 1) * 1.15;
   s = (b && b.reg) ? [{ name: 'база', color: C.base, dash: '6 4', width: 1.8, x: b.reg.filter(x => x.q != null).map(x => x.d), y: b.reg.filter(x => x.q != null).map(x => x.q), hover: false }] : [];
   s.push({ name: 'дебит жидкости', color: C.pump, x: rg.map(x => x.d), y: rg.map(x => x.q), unit: 'м³/сут' });
-  s.push({ name: 'давление на устье (правая ось)', color: CHK, dash: '6 4', width: 1.8, x: rg.map(x => x.d), y: rg.map(x => x.p_wh), unit: 'атм', axis: 'y2' });
-  const cur = rg.find(x => Math.abs(x.d - dCur) < 1e-9);
-  Chart.draw($('#ch-c-reg'), { height: CH(300), series: s, xMin: 2, xMax: 21, yMin: 0, yMax: qTop, y2Min: 0, y2Max: Math.max(...rg.map(x => x.p_wh), 10) * 1.15,
+  s.push({ name: 'давление на устье', color: CHK, dash: '6 4', width: 1.8, x: rg.map(x => x.d), y: rg.map(x => x.p_wh), unit: 'атм', axis: 'y2' });
+  /* две оси: числа и название каждой оси в цвет своей кривой */
+  Chart.draw($('#ch-c-reg'), { height: CH(300), series: s, yColor: C.pump, y2Color: CHK, xMin: 2, xMax: Math.max(21, (r.d_show || 0) + 1), yMin: 0, yMax: qTop, y2Min: 0, y2Max: Math.max(...rg.map(x => x.p_wh), 10) * 1.15,
     xLabel: 'Диаметр штуцера, мм', yLabel: 'Дебит жидкости, м³/сут', y2Label: 'Давление на устье, атм', xName: 'd', xUnit: 'мм', yUnit: 'м³/сут',
-    hlines: fr ? [{ y: fr.q_liq, color: PAL.ink3, label: 'без штуцера' }] : [],
+    hlines: fr ? [{ y: fr.q_liq, color: PAL.ink3, label: on ? 'без штуцера' : 'предел при Pуст = Pлин' }] : [],
     markers: (on && op) ? [{ x: c.choke_d, y: op.q_liq, color: C.ink, pulse: true, label: `${fmt(c.choke_d, 1)} мм: ${fmt(op.q_liq, 1)} м³/сут` }]
-      : cur ? [{ x: cur.d, y: cur.q, color: CHK, r: 4, note: `${fmt(cur.d)} мм: ${fmt(cur.q, 1)}` }] : [] });
+      : (eqv && op) ? [{ x: r.d_show, y: op.q_liq, color: C.ink, pulse: true, label: `равноценный штуцер ${dName(r.d_show)} мм: ${fmt(op.q_liq, 1)} м³/сут` }] : [] });
 
   /* 3. таблица диаметров */
   const qMaxT = Math.max(...rg.map(x => x.q), 1);
@@ -1783,27 +1815,39 @@ function renderChoke() {
       <span class="cab-val">${x.q != null ? `<b>${fmt(x.q, 1)} м³/сут</b> · ${fmt(x.p_wh)} атм${x.critical ? ' · крит.' : ''}` : 'не работает'}</span></button>`).join('')}</div>
     <div class="bal-note">Щелчок по строке ставит штуцер. Фиолетовым: критическое истечение. Значения сняты с графика узла, точный расчет идет для выбранного диаметра.</div>`;
   for (const e of $$('#choke-table .cab-row')) e.addEventListener('click', () => setParam('choke_d', Number(e.dataset.d)));
-  $('#choke-tab-note').textContent = fr ? `без штуцера ${fmt(fr.q_liq, 1)} м³/сут` : '';
+  $('#choke-tab-note').textContent = fr ? `${on ? 'без штуцера' : 'предел при Pуст = Pлин:'} ${fmt(fr.q_liq, 1)} м³/сут` : '';
 
   /* 4. забой: лифт со штуцером и без */
   const pB = Math.max(c.p_res, ...fin(r.vlp.p).filter(v => v < c.p_res * 1.6)) * 1.05;
   const clip = a => a.map(v => (v != null && v <= pB * 1.2) ? v : null);
-  s = [{ name: 'приток (IPR)', color: C.ipr, x: r.ipr.q, y: r.ipr.p, unit: 'атм' },
-    { name: 'лифт без штуцера, в линию', color: C.base, dash: '6 4', width: 1.8, x: r.vlp_free.q, y: clip(r.vlp_free.p), unit: 'атм' },
-    { name: on ? `лифт со штуцером ${fmt(c.choke_d, 1)} мм` : `лифт при Pуст ${fmt(c.p_wh)} атм`, color: C.vlp, x: r.vlp.q, y: clip(r.vlp.p), unit: 'атм' }];
+  /* без штуцера линейное давление в расчет режима не входит: кривую «в линию» и ее точку показываем только со штуцером */
+  s = [{ name: 'кривая притока', color: C.ipr, x: r.ipr.q, y: r.ipr.p, unit: 'атм' }];
+  if (on) s.push({ name: 'отток без штуцера, в линию', color: C.base, dash: '6 4', width: 1.8, x: r.vlp_free.q, y: clip(r.vlp_free.p), unit: 'атм' });
+  s.push({ name: on ? `кривая оттока, штуцер ${dName(c.choke_d)} мм` : `кривая оттока, Pуст ${fmt(c.p_wh)} атм`, color: C.vlp, x: r.vlp.q, y: clip(r.vlp.p), unit: 'атм' });
   const mk = op ? [{ x: op.q_liq, y: op.p_wf, color: C.ink, pulse: true, label: `${fmt(op.q_liq, 1)} м³/сут, Pзаб ${fmt(op.p_wf)} атм` }] : [];
-  if (fr) mk.push({ x: fr.q_liq, y: fr.p_wf, color: C.base, r: 4, note: 'без штуцера' });
+  if (on && fr) mk.push({ x: fr.q_liq, y: fr.p_wf, color: C.base, r: 4, note: 'без штуцера' });
   Chart.draw($('#ch-c-bot'), { height: CH(300), series: s, xMin: 0, xMax: r.q_aof, yMin: 0, yMax: pB, xLabel: 'Дебит жидкости, м³/сут', yLabel: 'Забойное давление, атм',
     xName: 'Q', xUnit: 'м³/сут', yUnit: 'атм', markers: mk });
 
   /* 5. характеристика штуцера */
-  const ch = r.char, rc = ch.ratio_crit;
+  const ch = r.char, hostCh = $('#ch-c-char');
+  hostCh.className = ch ? 'ch' : 'ch placeholder';
+  if (!ch) {   // штуцера нет и равноценного ему нет: характеристику строить не для чего, условный диаметр не подставляем
+    const why = !op ? 'скважина при заданном давлении на устье не работает'
+      : c.p_wh <= c.p_line + 0.05 ? `давление на устье ${fmt(c.p_wh)} атм не выше линейного ${fmt(c.p_line)} атм`
+      : 'перепад между устьем и линией меньше, чем на штуцере 30 мм';
+    hostCh.textContent = `Штуцер не установлен, и равноценного ему нет: ${why}. Характеристика строится для установленного штуцера: включите его слева.`;
+    $('#choke-char-note').textContent = '';
+  } else {
+  const rc = ch.ratio_crit;
   s = [{ name: 'дебит через штуцер', color: CHK, x: ch.ratio, y: ch.q, unit: 'м³/сут' }];
-  const mk5 = (on && op) ? [{ x: Math.min(1, c.p_line / wh.p_wh), y: op.q_liq, color: C.ink, pulse: true, label: `сейчас: ${fmt(c.p_line / wh.p_wh, 2)}` }] : [];
+  const mk5 = (on && op) ? [{ x: Math.min(1, c.p_line / wh.p_wh), y: op.q_liq, color: C.ink, pulse: true, label: `сейчас: ${fmt(c.p_line / wh.p_wh, 2)}` }]
+    : (eqv && op) ? [{ x: Math.min(1, c.p_line / c.p_wh), y: op.q_liq, color: C.ink, pulse: true, label: `сейчас: ${fmt(c.p_line / c.p_wh, 2)}` }] : [];
   Chart.draw($('#ch-c-char'), { height: CH(300), series: s, xMin: 0, xMax: 1, yMin: 0, yMax: Math.max(...ch.q, 1) * 1.2, xLabel: 'Давление после / до штуцера', yLabel: 'Дебит жидкости, м³/сут',
     xName: 'P₂/P₁', xUnit: '', yUnit: 'м³/сут', vlines: rc > 0.01 ? [{ x: rc, color: HOT, label: `критическое ${fmt(rc, 2)}` }] : [],
     bands: rc > 0.01 ? [{ x0: 0, x1: rc, color: CHK, label: 'критическое истечение' }] : [], markers: mk5 });
-  $('#choke-char-note').textContent = `${fmt(ch.d, 1)} мм, до него ${fmt(ch.p_u)} атм`;
+  $('#choke-char-note').textContent = `${dName(ch.d)} мм, вход ${fmt(ch.p_u)} атм`;
+  }
 
   /* 6. давление по пути */
   const cn = r.chain, st = (v, cap, cls) => `<div class="bal-step ${cls || ''}"><b>${v != null ? fmt(v) : '—'}</b><span>${cap}</span></div>`, ar = '<span class="bal-arrow">→</span>';
@@ -1821,11 +1865,13 @@ function renderChoke() {
   renderMsgs($('#msg-choke'), r.messages);
 }
 
-/* ---------- значок вкладки браузера: тот же знак, что в шапке, цвета берем из палитры ---------- */
+/* ---------- значок вкладки браузера: тот же знак, что в шапке, цвета берем из палитры ----------
+   Под знаком светлая подложка со скругленными углами: глаза и усы темные, и на темной полосе вкладок
+   (режим инкогнито, темная тема браузера) без подложки от знака оставалась одна шляпа */
 function setFavicon() {
   const svg = $('.logo svg'), cs = getComputedStyle(document.documentElement), v = n => cs.getPropertyValue(n).trim();
   if (!svg) return;
-  const src = svg.outerHTML.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ')
+  const src = svg.outerHTML.replace(/<svg [^>]*>/, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="1 4 46 46"><rect x="1" y="4" width="46" height="46" rx="11" fill="${v('--panel')}"/>`)
     .replace('class="lg-hat"', `fill="${v('--vlp')}"`).replace('class="lg-brim"', `fill="none" stroke="${v('--vlp')}" stroke-width="4.4" stroke-linecap="round"`).replace(/class="lg-ink"/g, `fill="${v('--ink')}"`);
   $('link[rel="icon"]').href = 'data:image/svg+xml,' + encodeURIComponent(src);
 }
@@ -2050,7 +2096,7 @@ function renderProf() {
   /* температура */
   let ss = [];
   if (nt || pr.t_calc) ss.push({ name: pr.t_calc ? 'порода' : 'без нагрева в насосе', color: C.base, dash: '6 4', width: 1.8, x: pr.t_line.t, y: pr.t_line.h, unit: '°C' });
-  ss.push({ name: 'температура потока', color: PAL.bad, x: pr.t, y: h, unit: '°C' });
+  ss.push({ name: 'температура флюида', color: PAL.bad, x: pr.t, y: h, unit: '°C' });
   $('#prof-t-note').textContent = pr.t_calc ? 'рассчитана по теплообмену с породой' : 'принята линейной';
   if (on('t')) Chart.draw($('#ch-p-t'), Object.assign({}, base, { series: ss, xMin: 0, xMax: Math.ceil(top(pr.t) * 1.1 / 10) * 10, xLabel: 'Температура, °C',
     markers: [{ x: pr.t[0], y: 0, color: PAL.bad, r: 4, note: `Tуст ${fmt(pr.t[0])}` }, { x: pr.t[h.length - 1], y: hp, color: PAL.bad, r: 4, note: `${pr.t_calc ? 'Tзаб' : 'Tпл'} ${fmt(pr.t[h.length - 1])}` }] }));
@@ -2306,7 +2352,7 @@ function setTab(tab) {
   }
 }
 function save() {
-  try { localStorage.setItem(STORE, JSON.stringify({ tab: state.tab, preset: state.preset, case: state.case, wellMode: state.wellMode, pvtT: state.pvtT, pvtV: state.pvtV, pvtComp: state.pvtComp, notes: state.notes, side: state.side, zoom: state.zoom, pathK: state.pathK, sepV: state.sepV, profV: state.profV, tempAll: state.tempAll, fold: state.fold, all: state.all, grp: state.grp, anim: state.anim })); } catch (e) { /* без сохранения */ }
+  try { localStorage.setItem(STORE, JSON.stringify({ tab: state.tab, preset: state.preset, case: state.case, wellMode: state.wellMode, pvtT: state.pvtT, pvtV: state.pvtV, pvtComp: state.pvtComp, notes: state.notes, side: state.side, zoom: state.zoom, pathK: state.pathK, sepV: state.sepV, profV: state.profV, tempAll: state.tempAll, espQx: state.espQx, fold: state.fold, all: state.all, grp: state.grp, anim: state.anim })); } catch (e) { /* без сохранения */ }
 }
 function restore() {
   state.case = presetCase(state.preset);
@@ -2330,6 +2376,7 @@ function restore() {
       if (s.pvtT && (s.pvtT.mode === 'two' || s.pvtT.mode === 'range')) Object.assign(state.pvtT, s.pvtT);
       if (s.sepV) Object.assign(state.sepV, s.sepV);
       state.tempAll = s.tempAll === true;
+      if (s.espQx === 'p') state.espQx = 'p';
       if (s.fold && typeof s.fold === 'object') state.fold = s.fold;
       if (s.grp && typeof s.grp === 'object') state.grp = s.grp;
       state.all = s.all === true;
@@ -2368,7 +2415,7 @@ async function init() {
   buildControls();
   restore();
   $('#foot').innerHTML = `Версия ${META.version}${window.StandLocal ? '<span id="foot-mode">, считает в браузере</span>' : ''}. Физика: unfpy ${META.unfpy_version}${META.numba ? ' + numba' : ''} (PVT, многофазный поток, ЭЦН, сепарация); IPR: Вогель с поправкой на обводненность. PVT сверен с Unifloc VBA.
-    Допущения: вертикальная скважина, установившийся режим, температура линейная или по теплообмену (вкладка «Температура»). Мощность и динамический уровень: оценки. Учебный стенд, не для проектных расчетов.`;
+    Допущения: вертикальная скважина, установившийся режим, температура линейная или по теплообмену (вкладка «Температура»). Мощность и динамический уровень: оценки. Дебиты жидкости, нефти, воды и газа даны в стандартных условиях; расходы в условиях приема подписаны отдельно. Учебный стенд, не для проектных расчетов.`;
   window.addEventListener('stand-workers', ev => { const e = $('#foot-mode'); if (e) e.textContent = ', считает в браузере' + (ev.detail > 1 ? `, потоков расчета: ${ev.detail}` : ''); });
   if (window.StandLocal) window.dispatchEvent(new CustomEvent('stand-workers', { detail: window.StandLocal.workers() }));
   layoutMode();
@@ -2380,6 +2427,7 @@ async function init() {
   const seg = (id, fn) => $$(`#${id} button`).forEach(b => b.addEventListener('click', () => { $$(`#${id} button`).forEach(x => x.classList.toggle('on', x === b)); fn(b.dataset.v); }));
   seg('sens-mode', v => { state.sens.mode = v; syncControls(); fillFamKeys(); markStale(); });
   seg('sens-metric', v => { state.sens.metric = v; renderSens(); });
+  seg('esp-qx', v => { state.espQx = v === 'p' ? 'p' : 'q'; save(); renderEsp(); });
   $('#well-anim').addEventListener('click', () => { state.anim = !state.anim; save(); renderWell(); });
   seg('well-mode', v => { state.wellMode = v; setTab('well'); });
   seg('prof-mode', v => { state.wellMode = v; setTab('prof'); });
