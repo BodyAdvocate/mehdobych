@@ -125,6 +125,7 @@ class Case:
     pb: float = 0.0  # давление насыщения при пластовой температуре, атм
     bob: float = 0.0  # объемный коэффициент нефти при давлении насыщения, м3/м3
     muob: float = 0.0  # вязкость нефти при давлении насыщения, сП
+    t_cal: float = 0.0  # температура, при которой определены pb, bob, muob, °C (0 = пластовая, как в Unifloc)
     # скважина
     h_perf: float = 2000.0  # глубина верхних дыр перфорации (вертикаль), м
     d_tub: float = 62.0  # внутренний диаметр НКТ, мм
@@ -145,7 +146,7 @@ class Case:
     p_cas: float = 10.0  # затрубное давление, атм (для оценки динамического уровня)
     # модель насоса (те же настройки, что у CESPpump в Unifloc)
     gas_model: int = 1  # деградация напора по газу: 0 нет, 1 стандартный ЭЦН, 2-4 газовые модификации, 5 стенд Горидько
-    gas_sbs: int = 1  # 1 = поправка на газ пересчитывается на каждой ступени, 0 = берется по газу на приеме
+    gas_sbs: int = 1  # 1 = поправка на газ пересчитывается на каждом шаге расчета (пачка ступеней, см. _stage_step), 0 = берется по газу на приеме
     visc_corr: int = 1  # 1 = поправка характеристики на вязкость включена
     # стенд насоса (вкладка «Анализ ЭЦН»): условия на приеме. 0 = взять из рабочей точки скважины
     b_pint: float = 0.0  # давление на приеме, атм
@@ -238,6 +239,7 @@ class Case:
         self.gamma_gas = cl(self.gamma_gas, 0.55, 1.4)
         self.rho_wat = cl(self.rho_wat, 1000.0, 1250.0)
         self.pb = auto(self.pb, 5.0, 600.0)
+        self.t_cal = auto(self.t_cal, 20.0, 150.0)
         self.h_perf = cl(self.h_perf, 300.0, 5000.0)
         self.d_tub = cl(self.d_tub, 30.0, 150.0)
         self.d_cas = cl(self.d_cas, 90.0, 320.0)
@@ -329,8 +331,40 @@ def t_pvt(c: Case, t: float) -> float:
     return max(t, T_MCCAIN_MIN) if c.pvt_corr == 1 else t
 
 
+@lru_cache(maxsize=512)
+def _cal_to_res(gamma_gas: float, gamma_oil: float, gamma_wat: float, rsb: float, rp: float, corr: int,
+                pb: float, bob: float, muob: float, t_cal: float, t_res: float) -> tuple:
+    """Калибровочные pb, bob, muob, заданные при температуре t_cal, пересчитанные к пластовой температуре.
+
+    В unfpy и Unifloc VBA калибровка привязана к одной температуре (t_res_C, «пластовая температура, при которой заданы
+    значения»). Стенд ее не подменяет: unfpy получает пластовую температуру и значения при ней. Пересчет делает сам unfpy:
+    флюид с калибровкой при t_cal считается при пластовой температуре, и свойства при давлении насыщения читаются оттуда.
+    Так задается та же самая модель флюида (свойства при любых P и T совпадают с прямой передачей t_cal до 1e-8),
+    а расчет сепарации на приеме остается таким же, как в unfpy и VBA. Величины, которые не заданы, остаются нулями."""
+    f = _StandFeed(gamma_gas=gamma_gas, gamma_oil=gamma_oil, gamma_wat=gamma_wat, rsb_m3m3=rsb, rp_m3m3=rp, q_liq_sm3day=1.0, fw_fr=0.0,
+                   pb_atma=pb if pb > 0 else -1.0, b_oilb_m3m3=bob if bob > 0 else -1.0, mu_oilb_cP=muob if muob > 0 else -1.0,
+                   t_res_C=t_cal, pvt_correlation=corr)
+    f.calc(1.0, t_res)
+    pb_res = float(f.pb_calc_atma)
+    f.calc(pb_res * PB_UP, t_res)
+    return (pb_res if pb > 0 else 0.0, float(f.b_oil_m3m3) if bob > 0 else 0.0, float(f.mu_oil_cP) if muob > 0 else 0.0)
+
+
+def cal_user(c: Case) -> bool:
+    """Калибровка задана при температуре, отличной от пластовой."""
+    return c.t_cal > 0 and abs(c.t_cal - c.t_res) > 0.05 and (c.pb > 0 or c.bob > 0 or c.muob > 0)
+
+
+def cal_res(c: Case) -> tuple:
+    """Калибровочные pb, bob, muob при пластовой температуре (0 = по корреляции)."""
+    if not cal_user(c):
+        return c.pb, c.bob, c.muob
+    return _cal_to_res(c.gamma_gas, c.gamma_oil, c.gamma_wat, c.rsb_eff, c.rp_eff, c.pvt_corr, c.pb, c.bob, c.muob, c.t_cal, c.t_res)
+
+
 def make_feed(c: Case, q_liq: float) -> Feed:
     """Поток unfpy для заданного дебита жидкости."""
+    pb, bob, muob = cal_res(c)
     return _StandFeed(
         gamma_gas=c.gamma_gas,
         gamma_oil=c.gamma_oil,
@@ -339,9 +373,9 @@ def make_feed(c: Case, q_liq: float) -> Feed:
         rp_m3m3=c.rp_eff,
         q_liq_sm3day=max(q_liq, 1e-6),
         fw_fr=c.fw / 100.0,
-        pb_atma=c.pb if c.pb > 0 else -1.0,
-        b_oilb_m3m3=c.bob if c.bob > 0 else -1.0,
-        mu_oilb_cP=c.muob if c.muob > 0 else -1.0,
+        pb_atma=pb if pb > 0 else -1.0,
+        b_oilb_m3m3=bob if bob > 0 else -1.0,
+        mu_oilb_cP=muob if muob > 0 else -1.0,
         t_res_C=c.t_res,
         pvt_correlation=c.pvt_corr,
     )
@@ -383,6 +417,8 @@ def fluid_summary(c: Case) -> dict:
         'rsb': c.rsb, 'rsb_eff': c.rsb_eff, 'rp_eff': c.rp_eff, 'rp_free': max(0.0, c.rp_eff - c.rsb_eff),
         'rp_user': c.rp > 0, 'pb_user': c.pb > 0, 'bob_user': c.bob > 0, 'muob_user': c.muob > 0,
         'pb': pb, 'pb_corr': pb_corr,
+        # температура калибровки: значения pb, bob, muob выше даны при пластовой температуре, *_lab как заданы в лаборатории
+        't_cal': c.t_cal if c.t_cal > 0 else c.t_res, 't_cal_user': cal_user(c), 'pb_lab': c.pb, 'bob_lab': c.bob, 'muob_lab': c.muob,
         'bob': bob, 'bob_corr': float(f0.b_oil_m3m3),
         'muob': muob, 'muob_corr': float(f0.mu_oil_cP),
         'rho_ob': rho_ob,
@@ -461,12 +497,15 @@ def _comp_after_sep(c: Case):
                               'gas_pump': up['sep']['gas_pump']}
 
 
-def calc_pvt(c: Case, n: int = 70, temps: list | None = None, comp: bool = False) -> dict:
+def calc_pvt(c: Case, n: int = 70, temps: list | None = None, comp: bool = False, t2: float | None = None) -> dict:
     """Вкладка «Флюид»: кривые свойств от давления.
 
     comp=True: кривые строятся для состава после сепарации на приеме ЭЦН, кривые пластового флюида отдаются рядом для сравнения.
 
-    temps не задан: две кривые, при пластовой и устьевой температуре. Задан: по кривой на каждую температуру из списка.
+    temps не задан: две кривые, при пластовой температуре и при второй температуре t2 (по умолчанию стандартная, 20 °C).
+    Вторая температура это параметр графика, а не температура на устье: от модели температуры и способа эксплуатации
+    кривые не зависят. Свойства на устье этой скважины показывает вид «По пути системы» (calc_path).
+    temps задан: по кривой на каждую температуру из списка.
     """
     summ = fluid_summary(c)
     p_max = max(120.0, math.ceil(max(c.p_res, summ['pb']) * 1.15 / 10.0) * 10.0)
@@ -476,8 +515,9 @@ def calc_pvt(c: Case, n: int = 70, temps: list | None = None, comp: bool = False
         shown = sorted({t_pvt(c, t) for t in req})  # набор Маккейна: кривые ниже 16 °C совпали бы с кривой при 16 °C
         pairs = [(f't{i}', t) for i, t in enumerate(shown)]
     else:
-        t_wh = t_pvt(c, c.t_wh_set)
-        pairs = [('res', c.t_res)] + ([('wh', t_wh)] if abs(t_wh - c.t_res) >= 1.0 else [])
+        t2_req = T_STD if t2 is None else max(T_CURVE_MIN, min(T_CURVE_MAX, float(t2)))
+        t_2 = t_pvt(c, t2_req)
+        pairs = [('res', c.t_res)] + ([('t2', t_2)] if abs(t_2 - c.t_res) >= 1.0 else [])
     curves = []
     for tid, t in pairs:
         cu = _pvt_curve(c, t, p_max, n)
@@ -496,7 +536,8 @@ def calc_pvt(c: Case, n: int = 70, temps: list | None = None, comp: bool = False
     res = {'mode': 'pvt', 'case': c.to_dict(), 'summary': summ, 'p_max': p_max, 'curves': curves, 'req_temps': req,
            'ref': {k: ref[k] for k in ('t', 'pb', 'p_gas_limit', 'p_gas_lock')},
            'gas_limit': gas_limit_frac(c.gas_model), 'gas_lock': gas_lock_frac(c.gas_model), 'gas_model': GAS_MODELS[c.gas_model],
-           't_clamped': c.pvt_corr == 1 and min([c.t_wh_set] + (req or [])) < T_MCCAIN_MIN}
+           't2': None if temps else t2_req,
+           't_clamped': c.pvt_corr == 1 and min(req or [t2_req]) < T_MCCAIN_MIN}
     res['messages'] = _messages_fluid(c, res)
     if comp and feed1 is None:
         res['comp'] = {'on': False}
@@ -543,6 +584,17 @@ def _messages_fluid(c: Case, res: dict) -> list:
         m.append({'level': 'info', 'text': f'Газовый фактор {s["rp_eff"]:.0f} м³/м³ больше газосодержания {s["rsb_eff"]:.0f}: лишние {s["rp_free"]:.0f} м³ '
                                             'на кубометр нефти идут свободным газом при любом давлении. Так бывает при прорыве газа '
                                             'или когда пластовое давление уже ниже давления насыщения.'})
+    if s['t_cal_user']:
+        parts = []
+        if s['pb_user']:
+            parts.append(f'давление насыщения {_ru(s["pb_lab"], 0)} → {_ru(pb, 0)} атм')
+        if s['bob_user']:
+            parts.append(f'объемный коэффициент {_ru(s["bob_lab"], 3)} → {_ru(s["bob"], 3)}')
+        if s['muob_user']:
+            parts.append(f'вязкость {_ru(s["muob_lab"], 2)} → {_ru(s["muob"], 2)} сП')
+        m.append({'level': 'info', 'text': f'Калибровка задана при {_ru(s["t_cal"], 0)} °C, пластовая температура {c.t_res:.0f} °C. К пластовой температуре '
+                                            f'значения пересчитаны: {", ".join(parts)}. Пересчет идет по температурной зависимости корреляций '
+                                            f'({s["pvt_set"]}), а не по замерам этой нефти: чем дальше температура калибровки от пластовой, тем он грубее.'})
     if not s['pb_user']:
         m.append({'level': 'info', 'text': f'Давление насыщения {pb:.0f} атм получено по корреляции ({s["pvt_set"]}) из газосодержания, плотностей '
                                             'нефти и газа и пластовой температуры. Если есть лабораторное значение, задайте его: кривые подстроятся.'})
@@ -552,7 +604,7 @@ def _messages_fluid(c: Case, res: dict) -> list:
             m.append({'level': 'warn', 'text': f'Заданное давление насыщения {pb:.0f} атм отличается от корреляции ({pbc:.0f} атм) в {_ru(k)} раза. '
                                                 'Расчет пройдет, но такое расхождение встречается редко: проверьте газосодержание и плотности.'})
         else:
-            m.append({'level': 'ok', 'text': f'Давление насыщения задано: {pb:.0f} атм, корреляция ({s["pvt_set"]}) давала {pbc:.0f}. '
+            m.append({'level': 'ok', 'text': f'Давление насыщения задано: {pb:.0f} атм{" при пластовой температуре" if s["t_cal_user"] else ""}, корреляция ({s["pvt_set"]}) давала {pbc:.0f}. '
                                               'Кривые газосодержания, объемного коэффициента и вязкости сдвинуты под заданное значение.'})
     if s['bob_user'] or s['muob_user']:
         parts = []
@@ -560,7 +612,7 @@ def _messages_fluid(c: Case, res: dict) -> list:
             parts.append(f'объемный коэффициент {_ru(s["bob"], 2)} (корреляция {_ru(s["bob_corr"], 2)})')
         if s['muob_user']:
             parts.append(f'вязкость {_ru(s["muob"], 2)} сП (корреляция {_ru(s["muob_corr"], 2)})')
-        m.append({'level': 'ok', 'text': 'При давлении насыщения заданы: ' + ', '.join(parts) + '.'})
+        m.append({'level': 'ok', 'text': ('При давлении насыщения и пластовой температуре после пересчета: ' if s['t_cal_user'] else 'При давлении насыщения заданы: ') + ', '.join(parts) + '.'})
     if s['saturated']:
         m.append({'level': 'warn', 'text': f'Пластовое давление {c.p_res:.0f} атм ниже давления насыщения {pb:.0f} атм: в пласте уже есть свободный газ, '
                                             f'в нефти растворено {s["rs_res"]:.0f} из {s["rsb_eff"]:.0f} м³/м³.'})
@@ -1029,7 +1081,7 @@ def _profile_extras(c: Case, prof: dict) -> None:
         notes.append({'level': 'info', 'text': 'Температура флюида не рассчитывается: она принята линейной между пластовой и устьевой. '
                                                f'В насосе поток нагревается на {dt:.1f} °C, выше насоса линия сдвинута на эту величину.'})
     else:
-        notes.append({'level': 'info', 'text': 'Температура флюида не рассчитывается: она принята линейной между пластовой и устьевой (обе заданы на вкладке «Флюид»).'})
+        notes.append({'level': 'info', 'text': 'Температура флюида не рассчитывается: она принята линейной между пластовой и устьевой (температура на устье задается на вкладке «Температура»).'})
     prof['notes'] = notes
     mp = prof.get('map')
     if mp:
@@ -2466,7 +2518,8 @@ def _messages_bench(c: Case, res: dict) -> list:
         if loss > 0.02:
             m.append({'level': 'warn' if loss < 0.25 else 'bad',
                       'text': f'Газ отнимает {loss * 100:.0f}% перепада: {dp:.0f} атм вместо {op["dp_nogas"]:.0f} без поправки на газ. '
-                              f'На первой ступени напор умножается на {_ru(op["k_int"], 2)}, дальше газ сжимается и растворяется.'})
+                              + (f'На первом шаге расчета ({_stage_step(int(c.stages))} ст) напор умножается на {_ru(op["k_int"], 2)}, дальше газ сжимается и растворяется.'
+                                 if c.gas_sbs else f'Множитель {_ru(op["k_int"], 2)} взят по газу на приеме и применен ко всем ступеням.')})
         elif op['gas_int'] > 0.005:
             m.append({'level': 'ok', 'text': f'Газа на приеме {_ru(op["gas_int"] * 100)}%: на перепад давления он почти не влияет.'})
     if op['gas_int'] > res['gas_limit'] and not op['locked']:
@@ -2703,6 +2756,7 @@ PARAMS = [
     ('pb', 'Давление насыщения', 'атм', 10, 400, 1, 'Флюид', None, None),
     ('bob', 'Объемный коэф. при Pнас', 'м³/м³', 1.01, 2.5, 0.01, 'Флюид', None, None),
     ('muob', 'Вязкость нефти при Pнас', 'сП', 0.1, 100, 0.01, 'Флюид', None, None),
+    ('t_cal', 'Температура калибровки', '°C', 20, 150, 1, 'Флюид', None, None),
     ('t_res', 'Пластовая температура', '°C', 20, 150, 1, 'Флюид', None, None),
     ('t_wh', 'Температура на устье', '°C', 0, 60, 1, 'Флюид', None, None),
     ('t_amb', 'Температура породы у поверхности', '°C', -5, 40, 1, 'Скважина', None, None),
@@ -2737,10 +2791,10 @@ PARAMS = [
 ]
 PARAM_BY_KEY = {p[0]: p for p in PARAMS}
 ESP_ONLY = {'stages', 'freq', 'h_pump', 'p_cas'}
-FLUID_KEYS = ('fw', 'rsb', 'rp', 'rho_oil', 'gamma_gas', 'rho_wat', 'pvt_corr', 'pb', 'bob', 'muob', 't_res', 't_wh', 'p_res')
+FLUID_KEYS = ('fw', 'rsb', 'rp', 'rho_oil', 'gamma_gas', 'rho_wat', 'pvt_corr', 'pb', 'bob', 'muob', 't_cal', 't_res', 't_wh', 'p_res')
 NOT_FLUID = tuple(f.name for f in fields(Case) if f.name not in FLUID_KEYS)
 MOTOR_KEYS = ('motor_p', 'motor_u', 'u_surf', 'cable_s')  # электрическая часть: на расчет скважины и насоса не влияет
-AUTO_KEYS = {'rp', 'pb', 'bob', 'muob', 'b_pint', 'b_tint', 'b_q', 'b_sep', 'k_nat_man', 'k_gs_man', 'motor_p', 'motor_u', 'u_surf', 'choke_d'}  # 0 означает «взять из корреляции» (для rp: равен газосодержанию)
+AUTO_KEYS = {'rp', 'pb', 'bob', 'muob', 't_cal', 'b_pint', 'b_tint', 'b_q', 'b_sep', 'k_nat_man', 'k_gs_man', 'motor_p', 'motor_u', 'u_surf', 'choke_d'}  # 0 означает «взять из корреляции» (для rp: равен газосодержанию)
 
 
 def _vary(c: Case, key: str, delta: float) -> tuple[float, float]:
@@ -2984,6 +3038,15 @@ def calc_choke(c: Case, n: int = 14) -> dict:
     q_aof = ipr_q(0.0, c.p_res, pb, c.pi, c.fw)
     free = calc(replace(c, choke_d=0.0, p_wh=c.p_line))   # без штуцера: на устье сразу линейное давление
     op_free = free['op']
+    # со штуцером заданное давление на устье в расчет не входит, но кривая оттока при нем была на графике забоя до установки
+    # штуцера. Оставляем ее ориентиром: без профиля и на редкой сетке дебитов, чтобы не удлинять расчет вкладки
+    vlp_set = None
+    if c.choke_d > 0 and c.p_wh > c.p_line + 0.05:
+        c_set = replace(c, choke_d=0.0)
+        r_set = calc_esp(c_set, n=10, with_profile=False) if c.lift == 'esp' else calc_natural(c_set, n=16, with_profile=False)
+        o_set = r_set.get('op')
+        vlp_set = {'q': r_set['curves']['q'], 'p': r_set['curves']['vlp'], 'p_wh': c.p_wh,
+                   'op': None if not o_set else {'q_liq': o_set['q_liq'], 'p_wf': o_set['p_wf']}}
     # штуцер, равноценный заданному устьевому давлению: при дебите рабочей точки и линейном давлении перед ним ровно p_wh
     equiv = None
     if c.choke_d <= 0 and op and c.p_wh > c.p_line + 0.05:
@@ -3040,7 +3103,7 @@ def calc_choke(c: Case, n: int = 14) -> dict:
         'free': None if op_free is None else {'q_liq': op_free['q_liq'], 'p_wf': op_free['p_wf']},
         'q': qs, 'avail': avail, 'curves': curves, 'reg': reg, 'char': char, 'd_show': d_show,
         'ipr': res['curves']['ipr_full'], 'vlp': {'q': res['curves']['q'], 'p': res['curves']['vlp']},
-        'vlp_free': {'q': free['curves']['q'], 'p': free['curves']['vlp']},
+        'vlp_free': {'q': free['curves']['q'], 'p': free['curves']['vlp']}, 'vlp_set': vlp_set,
         'chain': {'p_res': c.p_res, 'p_wf': op['p_wf'] if op else None, 'p_wh': wh['p_wh'] if op else None, 'p_line': c.p_line,
                   'p_int': op.get('p_int') if op else None, 'p_dis': op.get('p_dis') if op else None},
     }
@@ -3082,6 +3145,12 @@ def _messages_choke(c: Case, r: dict) -> list:
         if fr and fr['q_liq'] > 0:
             loss = 1.0 - op['q_liq'] / fr['q_liq']
             add('info', f'Без штуцера (сразу в линию {c.p_line:.0f} атм) скважина дала бы {fr["q_liq"]:.1f} м³/сут. Штуцер снимает {loss * 100:.0f}% дебита.')
+        vs = r.get('vlp_set')
+        if vs:
+            add('info', f'На графике забоя три кривые оттока: со штуцером {c.choke_d:g} мм (режим скважины), при давлении на устье, равном линейному '
+                        f'({c.p_line:.0f} атм), и тонкая при {c.p_wh:.0f} атм, заданных до установки штуцера'
+                        + (f' ({vs["op"]["q_liq"]:.1f} м³/сут). ' if vs['op'] else ' (скважина при них не работает). ')
+                        + 'Со штуцером заданное давление на устье в расчет не входит: оно считается от линейного.')
     if c.lift == 'esp':
         add('info', 'Скважина с ЭЦН: через штуцер идет поток из НКТ, газ из затруба уходит в линию мимо штуцера. '
                     'Доля сепарации для кривых взята из рабочей точки.')
@@ -3270,8 +3339,7 @@ def _messages_temp(c: Case, r: dict) -> list:
               + (f' Коэффициенты теплопередачи U: ниже насоса {_ru(ht["u_cas"])}, НКТ в жидкости {_ru(ht["u_liq"])}, НКТ в газе {_ru(ht["u_gas"], 2)} Вт/м²/°C; '
                  f'температуропроводность породы {_ru(ht["a_form"] * 1e6, 2)}·10⁻⁶ м²/с.' if ht else '')})
     if c.t_model == 1:
-        m.append({'level': 'info', 'text': 'Поле «Температура на устье» в расчетной модели на скважину не влияет: устье получается из расчета. '
-                  'На вкладке «Флюид» оно по-прежнему задает вторую кривую свойств.'})
+        m.append({'level': 'info', 'text': 'Поле «Температура на устье» в расчетной модели на скважину не влияет: устье получается из расчета.'})
     return m
 
 

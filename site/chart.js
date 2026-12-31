@@ -261,7 +261,9 @@ const Chart = (() => {
       el('rect', { x: sx(a), y: m.t, width: Math.max(0, sx(c) - sx(a)), height: ph, fill: b.color, opacity: 0.13 }, svg);
       if (b.label && sx(c) - sx(a) > 4) {
         const wide = sx(c) - sx(a) > b.label.length * 6.6;
-        const t = el('text', { x: wide ? (sx(a) + sx(c)) / 2 : sx(c) - 5, y: m.t + 13, 'text-anchor': wide ? 'middle' : 'end', class: 'band-label', fill: b.color }, svg); topLabel(t, b.label, [{ y: m.t + 13 }, { y: m.t + 27 }, { y: m.t + ph - 7 }, { x: m.l + 6, y: m.t + 13, 'text-anchor': 'start' }, { x: m.l + pw - 6, y: m.t + 13, 'text-anchor': 'end' }]);
+        const t = el('text', { x: wide ? (sx(a) + sx(c)) / 2 : sx(c) - 5, y: m.t + 13, 'text-anchor': wide ? 'middle' : 'end', class: 'band-label', fill: b.color }, svg); /* широкая полоса: подпись не покидает свою полосу (иначе «в затруб» оказывается над зоной «в насос»); узкая: подпись шире полосы, ищем место у краев рисунка */
+        topLabel(t, b.label, wide ? [{ y: m.t + 13 }, { y: m.t + 27 }, { y: m.t + ph - 7 }, { x: sx(a) + 5, y: m.t + 13, 'text-anchor': 'start' }, { x: sx(c) - 5, y: m.t + 13, 'text-anchor': 'end' }]
+          : [{ y: m.t + 13 }, { y: m.t + 27 }, { y: m.t + ph - 7 }, { x: m.l + 6, y: m.t + 13, 'text-anchor': 'start' }, { x: m.l + pw - 6, y: m.t + 13, 'text-anchor': 'end' }]);
       }
     }
     for (const b of cfg.ybands || []) {

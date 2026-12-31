@@ -1056,7 +1056,7 @@ check('штуцер выключен: заданному давлению на �
       and 'пример' not in ' '.join(m['text'] for m in _rn10['messages']) and "yColor: C.pump, y2Color: CHK" in _w8['app.js']
       and "yColor: MOT, y2Color: C.pump" in _w8['app.js'] and "yColor: C.eff, y2Color: C.vlp" in _w8['app.js'] and 'ток (правая ось)' not in _w8['app.js']
       and "name: `требуемое, Pуст ${fmt(c.p_wh)} атм`" in _w8['app.js'] and "'предел при Pуст = Pлин'" in _w8['app.js']
-      and "if (on) s.push({ name: 'отток без штуцера, в линию'" in _w8['app.js'] and "if (on && fr) mk.push(" in _w8['app.js']
+      and "if (on) s.push({ name: `отток, Pуст = Pлин ${fmt(c.p_line)} атм`" in _w8['app.js'] and "if (on && fr) mk.push(" in _w8['app.js']
       and '<h2>Узловой анализ (устье)</h2>' in _w8['index.html'] and '<h2>Узловой анализ (забой)</h2>' in _w8['index.html']
       and "name: 'располагаемое', color: C.ipr" in _w8['app.js'] and "name: 'кривая притока', color: C.ipr" in _w8['app.js']
       and 'равноценный штуцер' in _w8['app.js'],
@@ -1094,6 +1094,93 @@ check('названия: «Узловой анализ (забой)» на вк�
       and 'data-v="path">По пути системы</button>' in _w8['index.html']
       and 'емпература потока' not in _w8['app.js'] and 'емпература потока' not in _html8
       and not any('емпература потока' in m['text'] for m in E.calc_temp(_pp10['young'])['messages']))
+_rb11 = E.calc_bench(E.Case.from_dict(dict(_pp10['watered'].to_dict(), gas_model=0)))
+check('без поправки на газ: множитель к напору на приеме равен 1, на графике деградации у режима своя линия и рабочая точка на ней',
+      abs(_rb11['op']['k_int'] - 1.0) < 1e-9 and "if (c.gas_model === 0) s.push({ name: 'без поправки'" in _w8['app.js']
+      and 'markers: c.gas_model > 0 ?' not in _w8['app.js'], 'множитель %.2f при %.0f%% газа на приеме' % (_rb11['op']['k_int'], _rb11['op']['gas_int'] * 100))
+check('график «Прогрев после запуска»: ось температуры начинается с нуля, линия породы у поверхности не ложится на ось',
+      "xMin: 0, xMax: dMax, yMin: Math.min(0, Math.floor(Math.min(c.t_amb, ...tw) / 10) * 10), yMax:" in _w8['app.js'])
+check('подпись широкой полосы на графике остается в своей полосе (зоны «в насос» и «в затруб» на графике пузырьков); в балансе газа подписано, '
+      'от чего считается каждая доля',
+      "wide ? [{ y: m.t + 13 }, { y: m.t + 27 }, { y: m.t + ph - 7 }, { x: sx(a) + 5, y: m.t + 13, 'text-anchor': 'start' }, { x: sx(c) - 5, y: m.t + 13, 'text-anchor': 'end' }]" in _w8['chart.js']
+      and '>% свободного</small>' in _w8['app.js'] and 'объемная доля газа в смеси, условия приема' in _w8['app.js']
+      and "step(op.gas_before, 'до сепарации')" in _w8['app.js'] and '% в потоке`' not in _w8['app.js'])
+def _js_step11(n):   # формула stageStep из web/app.js, переписанная один в один
+    lo, hi = max(1, n // 40), max(1, n // 20)
+    best = lo
+    for d in range(lo, hi + 1):
+        if n % d < n % best or (n % d == n % best and abs(d - n / 30) < abs(best - n / 30)):
+            best = d
+    return best
+check('поправка на газ «вдоль насоса»: в подписи стоит шаг расчета в ступенях, и он тот же, что в расчете (от 1 до 1000 ступеней)',
+      all(_js_step11(n) == E._stage_step(n) for n in range(1, 1001))
+      and 'const lo = Math.max(1, Math.floor(n / 40)), hi = Math.max(1, Math.floor(n / 20));' in _w8['app.js']
+      and 'if (n % d < n % best || (n % d === n % best && Math.abs(d - n / 30) < Math.abs(best - n / 30))) best = d;' in _w8['app.js']
+      and '`по газу вдоль насоса, шаг ${stageStep(' in _w8['app.js'] and 'по газу в каждой ступени' not in _w8['app.js']
+      and 'в каждой ступени' not in _w8['index.html'] and [E._stage_step(n) for n in (180, 220, 300, 350)] == [6, 5, 10, 10],
+      'шаг при 180, 220, 300, 350 ступенях: %s' % [E._stage_step(n) for n in (180, 220, 300, 350)])
+from dataclasses import replace as _rep11
+_cs11 = _rep11(_pp10['gassy'], lift='natural')
+_vs11 = E.calc_choke(_rep11(_cs11, choke_d=8.0))
+_vn11 = E.calc_natural(_rep11(_cs11, choke_d=0.0), with_profile=False)
+check('вкладка «Штуцер», узел забоя со штуцером: кроме кривой при давлении на устье, равном линейному, остается кривая оттока при заданном '
+      'давлении на устье (та, что была до установки штуцера); без штуцера и при Pуст = Pлин ее нет',
+      _vs11['vlp_set'] is not None and abs(_vs11['vlp_set']['op']['q_liq'] - _vn11['op']['q_liq']) < 0.3
+      and abs(_vs11['vlp_set']['op']['p_wf'] - _vn11['op']['p_wf']) < 0.5 and _vs11['vlp_set']['p_wh'] == _cs11.p_wh
+      and _vs11['free']['q_liq'] > _vs11['vlp_set']['op']['q_liq'] > _vs11['op']['q_liq']
+      and E.calc_choke(_rep11(_cs11, choke_d=0.0))['vlp_set'] is None
+      and E.calc_choke(_rep11(_cs11, choke_d=8.0, p_wh=_cs11.p_line))['vlp_set'] is None
+      and E.calc_choke(_rep11(_pp10['gassy'], lift='esp', choke_d=8.0))['vlp_set']['op'] is not None
+      and "name: `отток, Pуст ${fmt(vs.p_wh)} атм`" in _w8['app.js'] and "note: 'Pуст = Pлин'" in _w8['app.js'],
+      'при заданных %.0f атм %.1f м³/сут, в линию %.1f, со штуцером 8 мм %.1f' % (_cs11.p_wh, _vs11['vlp_set']['op']['q_liq'], _vs11['free']['q_liq'], _vs11['op']['q_liq']))
+_cw11 = _pp10['watered']
+_PT11 = ((190, 80), (150, 80), (100, 70), (60, 79), (30, 40), (10, 20))
+def _props11(feed):
+    out = []
+    for _p, _t in _PT11:
+        feed.calc(_p, _t)
+        out += [float(feed.rs_m3m3), float(feed.b_oil_m3m3), float(feed.mu_oil_cP), float(feed.pb_calc_atma), float(feed.gas_fraction_d)]
+    return out
+_cal_ok, _cal_err, _cal_txt = True, 0.0, ''
+for _corr11 in E.PVT_SETS:
+    for _kw11 in ({'pb': 150.0}, {'pb': 150.0, 'bob': 1.25, 'muob': 1.0}, {'bob': 1.25}, {'muob': 1.0}):
+        _c11 = _rep11(_cw11, pvt_corr=_corr11, t_cal=60.0, **_kw11)
+        # прямая передача температуры калибровки в unfpy: то, что сделал бы Unifloc VBA со своим t_res_C
+        _fd11 = E._StandFeed(gamma_gas=_c11.gamma_gas, gamma_oil=_c11.gamma_oil, gamma_wat=_c11.gamma_wat, rsb_m3m3=_c11.rsb_eff, rp_m3m3=_c11.rp_eff,
+                             q_liq_sm3day=50.0, fw_fr=_c11.fw / 100.0, pb_atma=_kw11.get('pb', -1.0), b_oilb_m3m3=_kw11.get('bob', -1.0),
+                             mu_oilb_cP=_kw11.get('muob', -1.0), t_res_C=60.0, pvt_correlation=_corr11)
+        _a11, _b11 = _props11(_fd11), _props11(E.make_feed(_c11, 50.0))
+        _cal_err = max(_cal_err, max(abs(x - y) / max(abs(x), 1e-9) for x, y in zip(_a11, _b11)))
+        _f11 = E.make_feed(_c11, 1.0); _f11.calc(1.0, 60.0); _pb11 = float(_f11.pb_calc_atma); _f11.calc(_pb11 * E.PB_UP, 60.0)
+        _s11 = E.fluid_summary(_c11)
+        _cal_ok = (_cal_ok and ('pb' not in _kw11 or abs(_pb11 - 150.0) < 1e-3) and ('bob' not in _kw11 or abs(float(_f11.b_oil_m3m3) - 1.25) < 1e-5)
+                   and ('muob' not in _kw11 or abs(float(_f11.mu_oil_cP) - 1.0) < 1e-5) and _s11['t_cal_user'] and _s11['t_cal'] == 60.0
+                   and ('pb' not in _kw11 or _s11['pb'] > 150.5) and ('bob' not in _kw11 or _s11['bob'] > 1.25) and ('muob' not in _kw11 or _s11['muob'] < 1.0))
+        if _corr11 == 0 and len(_kw11) == 3:
+            _cal_txt = 'Стендинг, 60 → 80 °C: Pнас 150 → %.0f атм, Bob 1.250 → %.3f, вязкость 1.00 → %.2f сП' % (_s11['pb'], _s11['bob'], _s11['muob'])
+check('температура калибровки: при ней свойства при давлении насыщения равны заданным; флюид тот же, что при прямой передаче этой температуры в unfpy '
+      '(оба набора корреляций); к более высокой пластовой температуре Pнас и Bob растут, вязкость падает',
+      _cal_ok and _cal_err < 1e-6, _cal_txt + '; расхождение свойств %.1e' % _cal_err)
+_q11 = lambda c: E.solve(_rep11(c, lift='esp'))
+_n11 = [_props11(E.make_feed(_rep11(_cw11, **kw), 50.0)) for kw in ({}, {'t_cal': 60.0})]
+_m11 = [_props11(E.make_feed(_rep11(_cw11, pb=150.0, **kw), 50.0)) for kw in ({}, {'t_cal': _cw11.t_res})]
+check('температура калибровки не влияет на расчет, пока калибровка не задана или температура равна пластовой; в старых данных поля нет (как пластовая)',
+      _n11[0] == _n11[1] and _m11[0] == _m11[1] and _q11(_cw11) == _q11(_rep11(_cw11, t_cal=60.0)) and E.Case.from_dict({}).t_cal == 0.0
+      and not E.fluid_summary(_rep11(_cw11, t_cal=60.0))['t_cal_user'] and E.Case.from_dict({'t_cal': 5}).t_cal == 20.0
+      and "t_cal: { eff: 't_cal', label: 'как пластовая' }" in _w8['app.js'] and "'auto:t_cal'" in _w8['app.js'])
+_t2a = E.calc_pvt(_cw11, n=12)
+_t2b = [E.calc_pvt(_rep11(_cw11, t_model=_tm, t_wh=55.0, lift=_lf), n=12, t2=35) for _tm in (0, 1, 2) for _lf in ('natural', 'esp')]
+_t2c = _json.loads(_api.call_json('/api/pvt', _json.dumps({'case': _cw11.to_dict(), 't2': 35})))['data']
+check('вкладка «Флюид»: вторая кривая строится при заданной второй температуре (по умолчанию 20 °C) и не зависит от модели температуры, '
+      'температуры на устье и способа эксплуатации',
+      [cu['t'] for cu in _t2a['curves']] == [_cw11.t_res, 20.0] and _t2a['t2'] == 20.0
+      and all([cu['t'] for cu in r['curves']] == [_cw11.t_res, 35.0] and r['curves'][1]['rs'] == _t2b[0]['curves'][1]['rs'] for r in _t2b)
+      and [cu['t'] for cu in _t2c['curves']] == [_cw11.t_res, 35.0]
+      and [cu['t'] for cu in E.calc_pvt(_cw11, n=12, t2=_cw11.t_res)['curves']] == [_cw11.t_res]
+      and '>Две температуры</button>' in _w8['index.html'] and 'Пласт и устье' not in _w8['index.html'] and 'id="pvt-t2"' in _w8['app.js']
+      and "items: ['p_res', 't_res'], show: ['-p_res', '-t_res'], only: 'pvt'" in _w8['app.js'] and "t2: state.pvtT.t2" in _w8['app.js']
+      and 'вторую кривую свойств' not in open(_os.path.join(_root, 'stand', 'engine.py'), encoding='utf-8').read()
+      and 'обе заданы на вкладке' not in open(_os.path.join(_root, 'stand', 'engine.py'), encoding='utf-8').read())
 _yo8 = []
 for _d8, _ds8, _fs8 in _os.walk(_root):
     _ds8[:] = [d for d in _ds8 if d not in ('vendor', '__pycache__', '.git', '.github')]

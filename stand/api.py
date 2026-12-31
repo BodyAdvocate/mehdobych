@@ -65,9 +65,10 @@ def api(path: str, body: dict) -> dict:
             if k != 'gas_model':  # от типа насоса зависят пороги по газу на графике свободного газа
                 d.pop(k, None)
         temps = [float(t) for t in (body.get('temps') or [])][:engine.T_CURVE_N] or None
+        t2 = float(body['t2']) if body.get('t2') is not None else None   # вторая температура кривых (вид «Две температуры»)
         if body.get('comp'):  # состав после сепарации зависит от всей скважины и насоса: ключ кэша по всем параметрам
-            return _cached('pvtc', {'c': case.to_dict(), 't': temps}, lambda: engine.calc_pvt(case, temps=temps, comp=True))
-        return _cached('pvt', {'c': d, 't': temps}, lambda: engine.calc_pvt(case, temps=temps))
+            return _cached('pvtc', {'c': case.to_dict(), 't': temps, 't2': t2}, lambda: engine.calc_pvt(case, temps=temps, comp=True, t2=t2))
+        return _cached('pvt', {'c': d, 't': temps, 't2': t2}, lambda: engine.calc_pvt(case, temps=temps, t2=t2))
     if path == '/api/bench':
         return _cached('bench', case.to_dict(), lambda: engine.calc_bench(case))
     if path == '/api/motor':
